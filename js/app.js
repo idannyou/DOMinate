@@ -1,13 +1,15 @@
-import { views, changeStatus, taskById, needsCarry } from './model.js';
+import { views, needsCarry, needsRecurring, streaks, challengeDay } from './model.js';
 import { key, legacyKey, initialize, readState, update, explain, reconcileDay } from './storage.js';
-import { deviceZone, dayInZone, dateLabel, localTime, shiftDay, shiftMonth } from './timezone.js';
+import { deviceZone, dayInZone, dateLabel, localTime, shiftDay, shiftMonth, weekStart } from './timezone.js';
 import { database, flushCleanup } from './media-storage.js';
 import { $, el, button, icon, group, announce, run } from './ui.js';
-import { editTask, taskMenu, copyDialog, editTemplate, manageTemplate, pickTemplate, templateChoice, useTemplate, statusNames } from './editors.js';
-import { taskPictures } from './pictures.js';
+import { copyDialog, editTemplate, manageTemplate, pickTemplate, templateChoice, useTemplate, statusNames, repeatSummary } from './editors.js';
 import { selectZone, renderSettings, download, importControl } from './settings.js';
 import { calendarData, renderDates, renderActivity } from './calendar.js';
 import { createPhotoTimeline } from './photo-timeline.js';
+import { createChecklist } from './checklist.js';
+import { countTo, animate, spring } from './effects.js';
+import { lastCompletion } from './task-actions.js';
 
 let state, today, selected, month, zone, mediaAvailable = false, following = true;
 let days;
@@ -35,85 +37,86 @@ function tick() {
   $('#clock-time').textContent = localTime(zone);
   return changed;
 }
+const unsettled = () => state.tasks.some(t => needsCarry(t,today)) || needsRecurring(state,today);
 function refresh() {
   state = readState();
   tick();
-  if (state.tasks.some(t => needsCarry(t,today))) run(reconcileDay);
+  if (unsettled()) run(reconcileDay);
   days = calendarData(state.tasks,zone);
   render();
+}
+const checklist = createChecklist($('#tasks'), { refresh });
+const signatures = new WeakMap();
+// Rebuilds a region only when the data it shows has changed.
+function patch(root, signature, build) {
+  if (signatures.get(root) === signature) return;
+  signatures.set(root, signature);
+  build();
 }
 async function navigate(view) {
   if (view === 'Today') { following = true; selected = today; month = firstOf(today); }
   if (state.prefs.view === view) render();
   else await update(s => { s.prefs.view = view; });
 }
-function taskRow(t) {
-  const done = t.status === 'completed';
-  const card = el('article','task');
-  card.dataset.status = t.status;
-  const check = button('', 'check-button', async () => {
-    const next = done ? 'todo' : 'completed';
-    await update(s => changeStatus(taskById(s,t.id),next));
-    document.getElementById('check-' + t.id)?.focus({ preventScroll:true });
-    announce(done ? 'Task reopened.' : 'Task completed.');
-  });
-  check.id = 'check-' + t.id;
-  check.setAttribute('role','checkbox'); check.setAttribute('aria-checked',done);
-  check.setAttribute('aria-label',(done ? 'Reopen ' : 'Complete ') + t.title);
-  check.append(el('span','',done ? '✓' : ''));
-  const content = group('task-content');
-  content.append(el('span','badge',t.status === 'started' ? 'In progress · ' + t.category : t.category),el('h3','',t.title));
-  if (t.notes) content.append(el('p','',t.notes));
-  const shortDay = day => dateLabel(day,{month:'short',day:'numeric',...(day.slice(0,4) === today.slice(0,4) ? {} : {year:'numeric'})});
-  const meta = group('task-meta');
-  if (t.originalDate || (t.carryForward && !done)) {
-    const tag = el('span','carry-tag');
-    tag.append(icon('carry'),t.originalDate ? 'Carried from ' + shortDay(t.originalDate) : 'Carries forward');
-    meta.append(tag);
+let shownStreak = null, progressDay;
+function renderProgress(tasks) {
+  const done = tasks.filter(t => t.status === 'completed').length;
+  const percent = tasks.length ? Math.round(done * 100 / tasks.length) : 0;
+  const sameDay = progressDay === selected;
+  progressDay = selected;
+  countTo($('#percentage'), percent, '%', !sameDay);
+  $('#fraction').textContent = done + ' of ' + tasks.length + ' complete';
+  const bar = $('#progress');
+  bar.setAttribute('aria-valuenow', percent);
+  bar.setAttribute('aria-valuetext', percent + '%, ' + done + ' of ' + tasks.length + ' complete');
+  bar.classList.toggle('instant', !sameDay);
+  bar.style.setProperty('--progress', percent / 100);
+  const complete = tasks.length > 0 && done === tasks.length;
+  $('.progress-card').classList.toggle('is-complete', complete);
+  $('#day-stamp').hidden = !complete;
+  patch($('#status-counts'), tasks.map(t => t.status).join(), () => $('#status-counts').replaceChildren(...Object.entries(statusNames).map(([key,label]) => el('span','',tasks.filter(t => t.status === key).length + ' ' + label.toLowerCase()))));
+  const { current, longest } = streaks(state.tasks, today);
+  const streak = $('#streak');
+  streak.classList.toggle('active', current > 0);
+  $('#streak-count').textContent = current;
+  $('#streak-best').textContent = longest ? '· best ' + longest : '· finish a day to start';
+  if (shownStreak !== null && current > shownStreak && Date.now() - lastCompletion < 3000 && state.prefs.celebrations !== false) {
+    animate($('#streak .flame'), [{ transform: 'scale(1) rotate(0)' }, { transform: 'scale(1.45) rotate(-8deg)', offset: .35 }, { transform: 'scale(.92) rotate(4deg)', offset: .65 }, { transform: 'scale(1) rotate(0)' }], { duration: 760, easing: spring });
+    animate($('#streak-count'), [{ transform: 'translateY(6px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: spring });
   }
-  if (t.startedAt) {
-    const start = el('time','', 'Started ' + shortDay(dayInZone(zone,t.startedAt)) + ' · ' + localTime(zone,t.startedAt));
-    start.dateTime = t.startedAt;
-    meta.append(start);
-  }
-  if (meta.childElementCount) content.append(meta);
-  if (t.gif) {
-    const img = el('img'); img.loading = 'lazy'; img.src = t.gif; img.alt = t.gifAlt || 'Board sticker';
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const sticker = el('details'); sticker.append(el('summary','','View sticker'),img); content.append(sticker);
-    } else content.append(img);
-  }
-  const camera = button('Pictures for ' + t.title + ' (' + t.attachmentIds.length + ')','icon-button',() => taskPictures(t.id,mediaAvailable),'photo');
-  if (t.attachmentIds.length) camera.append(el('span','picture-count',t.attachmentIds.length));
-  card.append(check,content,camera,button('Actions for ' + t.title,'icon-button',() => taskMenu(t.id,zone),'menu'));
-  return card;
+  shownStreak = current;
 }
 function renderDaily() {
   const monthly = state.prefs.view === 'Calendar';
-  renderDates($('#date-panel'),{ selected, today, month, monthly, days, choose:selectDay, goToday:() => selectDay(today),
-    move:count => monthly ? selectDay(shiftMonth(month,count)) : selectDay(shiftDay(selected,count*7)) });
+  const start = weekStart(monthly ? month : selected);
+  const visible = Array.from({ length: monthly ? 42 : 7 }, (_, i) => days.get(shiftDay(start, i)));
+  patch($('#date-panel'), JSON.stringify([selected, today, month, monthly, visible.map(d => d && [d.total, d.done, d.started, d.events.map(e => e.type).join()])]), () =>
+    renderDates($('#date-panel'),{ selected, today, month, monthly, days, choose:selectDay, goToday:() => selectDay(today),
+      move:count => monthly ? selectDay(shiftMonth(month,count)) : selectDay(shiftDay(selected,count*7)) }));
   const tasks = state.tasks.filter(t => t.assignedDate === selected);
-  const root = $('#tasks');
-  $('#list-title').textContent = selected === today && !monthly ? 'Daily checklist' : dateLabel(selected,{month:'short',day:'numeric'}) + ' checklist';
-  root.className = state.prefs.layout;
-  root.replaceChildren(...tasks.map(taskRow));
-  if (!tasks.length) {
-    const note = el('span','empty-note'); note.append(icon('list'));
-    root.append(group('empty',note,el('h3','','A fresh page'),el('p','','Add a task or use a template to plan this day.')));
-  }
-  $('#list-tools').replaceChildren();
-  if (tasks.length) $('#list-tools').append(button('Copy checklist to another day','text-button',() => copyDialog(selected),'copy'));
-  const done = tasks.filter(t => t.status === 'completed').length;
-  const percent = tasks.length ? Math.round(done * 100 / tasks.length) : 0;
-  $('#percentage').textContent = percent + '%';
-  $('#fraction').textContent = done + ' of ' + tasks.length + ' complete';
-  $('#progress').value = percent;
-  $('#status-counts').replaceChildren(...Object.entries(statusNames).map(([key,label]) => el('span','',tasks.filter(t => t.status === key).length + ' ' + label.toLowerCase())));
+  const title = selected === today && !monthly ? 'Daily checklist' : dateLabel(selected,{month:'short',day:'numeric'}) + ' checklist';
+  if ($('#list-title').textContent !== title) $('#list-title').textContent = title;
+  checklist.render({ day:selected, today, zone, tasks, layout:state.prefs.layout, hideCompleted:state.prefs.hideCompleted === true,
+    templates:new Map(state.templates.map(t => [t.id, t])), mediaAvailable });
+  patch($('#list-tools'), selected + tasks.length, () => {
+    $('#list-tools').replaceChildren();
+    if (tasks.length) $('#list-tools').append(button('Copy checklist to another day','text-button',() => copyDialog(selected),'copy'));
+  });
+  renderProgress(tasks);
   const quick = $('#quick-templates');
-  quick.replaceChildren(group('tile-head',el('h2','','Quick templates'),button('View all','text-button',() => navigate('Templates'),'right')));
-  for (const t of state.templates.slice(0,2)) quick.append(templateChoice(t,state.applied.some(a => a.day === selected && a.id === t.id),() => useTemplate(t.id,selected)));
-  if (!state.templates.length) quick.append(button('Create a template','text-button',() => editTemplate(),'plus'));
+  patch(quick, JSON.stringify([selected, state.templates.slice(0,2), state.templates.length, state.applied.filter(a => a.day === selected)]), () => {
+    quick.replaceChildren(group('tile-head',el('h2','','Quick templates'),button('View all','text-button',() => navigate('Templates'),'right')));
+    for (const t of state.templates.slice(0,2)) quick.append(templateChoice(t,state.applied.some(a => a.day === selected && a.id === t.id),() => useTemplate(t.id,selected)));
+    if (!state.templates.length) quick.append(button('Create a template','text-button',() => editTemplate(),'plus'));
+  });
   renderActivity($('#activity'),monthly ? days.get(selected)?.events || [] : [], selected, zone);
+}
+function challengeLine() {
+  for (const t of state.templates) {
+    const progress = challengeDay(t, selected);
+    if (progress) return 'Day ' + progress.day + ' of ' + progress.length + ' · ' + t.name + '.';
+  }
+  return null;
 }
 function renderTemplates() {
   const grid = el('div','template-grid');
@@ -124,7 +127,10 @@ function renderTemplates() {
     const applied = state.applied.some(a => a.day === selected && a.id === t.id);
     const apply = button(applied ? 'Added to day ✓' : 'Apply to ' + dateLabel(selected,{month:'short',day:'numeric'}),'secondary',() => useTemplate(t.id,selected));
     apply.disabled = applied;
-    tile.append(group('tile-head',el('h3','',t.name),button('Manage ' + t.name,'icon-button',() => manageTemplate(t.id),'menu')),items,apply);
+    const schedule = button(t.repeat ? repeatSummary(t, today) : 'Repeat automatically','text-button repeat-link',() => editTemplate(t.id,{ focusSchedule:true }),'repeat');
+    if (t.repeat) schedule.classList.add('is-on');
+    schedule.setAttribute('aria-label', (t.repeat ? repeatSummary(t, today) + '. Change schedule for ' : 'Repeat ') + t.name);
+    tile.append(group('tile-head',el('h3','',t.name),button('Manage ' + t.name,'icon-button',() => manageTemplate(t.id),'menu')),items,schedule,apply);
     grid.append(tile);
   }
   const root = $('#templates-screen');
@@ -143,7 +149,7 @@ function render() {
   const title = photos ? ['My ','photos'] : view === 'Today' ? ['My daily ','planner'] : view === 'Calendar' ? ['My ','calendar'] : view === 'Templates' ? ['My ','templates'] : ['Planner ','settings'];
   $('#heading').replaceChildren(title[0],el('em','',title[1]),el('b','','.'));
   $('#hero-description').textContent = photos ? 'Your progress in pictures, one day at a time.' : {
-    Today:selected === today ? 'A clear view of what matters today.' : 'Your tasks and routines for this day.',
+    Today:challengeLine() || (selected === today ? 'A clear view of what matters today.' : 'Your tasks and routines for this day.'),
     Calendar:'Revisit a day or make room for what’s next.',
     Templates:'Keep your favorite routines ready to use.',
     Settings:'Set up your planner and look after your data.'
@@ -170,9 +176,10 @@ $('.brand').addEventListener('click',e => {
   e.preventDefault();
   if (state) run(() => navigate('Today')); else location.reload();
 });
-$('#add-task').addEventListener('click',() => run(() => editTask(selected)));
+$('#add-task').addEventListener('click',() => checklist.focusComposer());
 $('#use-template').addEventListener('click',() => run(() => pickTemplate(selected)));
 $('#zone-button').addEventListener('click',() => run(selectZone));
+document.addEventListener('touchstart',() => {},{ passive:true });
 $('#show-photos').addEventListener('click',() => { showPhotos = true; render(); });
 $('#show-calendar').addEventListener('click',() => { showPhotos = false; render(); });
 function publicRefresh() {
@@ -200,7 +207,7 @@ async function start() {
   document.addEventListener('visibilitychange',() => { if (!document.hidden) run(publicRefresh); });
   window.addEventListener('pageshow',() => run(publicRefresh));
   const clock = () => {
-    if (tick() || state.tasks.some(t => needsCarry(t,today))) run(publicRefresh);
+    if (tick() || unsettled()) run(publicRefresh);
     setTimeout(clock,60000 - (Date.now() % 60000) + 25);
   };
   clock();

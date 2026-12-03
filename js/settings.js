@@ -1,4 +1,5 @@
-import { zones, validZone, deviceZone } from './timezone.js';
+import { zones, validZone, deviceZone, dayInZone } from './timezone.js';
+import { streaks } from './model.js';
 import { update, readState } from './storage.js';
 import { pictureSummary } from './media-storage.js';
 import { inspectBackup, restoreBackup, exportBackup, maxBackup } from './backup.js';
@@ -95,8 +96,17 @@ export function renderSettings(root, s, day, available) {
       download(blob,'DOMinate-text-only-' + day + '.json');
       announce('Text-only backup ready. Your saved pictures are untouched.');
     }));
+  const celebrating = s.prefs.celebrations !== false;
+  const celebrationButtons = [['On',true],['Off',false]].map(([text, value]) => {
+    const b = button(text,'secondary',() => update(state => { state.prefs.celebrations = value; }));
+    b.setAttribute('aria-pressed',celebrating === value); return b;
+  });
+  const { current, longest } = streaks(s.tasks, dayInZone(zone));
   grid.append(box('Time zone',el('p','',(s.prefs.zone ? 'Selected time zone · ' : 'Device time zone · ') + zone.replaceAll('_',' ')),button('Change time zone','secondary',selectZone,'globe')),
     box('Daily checklist layout',group('row',...layoutButtons)),
+    box('Streaks and celebrations',el('p','','Current streak ' + current + (current === 1 ? ' day' : ' days') + ' · Longest ' + longest + (longest === 1 ? ' day' : ' days') + '. Days without tasks don’t break a streak.'),
+      el('p','','Confetti and a DOMINATED stamp when you finish every task for a day. Each day celebrates once.'),
+      group('row',el('span','subtle','Celebrations'),...celebrationButtons)),
     box('Pictures and storage',storage,estimate,persistent,el('p','','Your browser or operating system can clear local data. Keep a backup of pictures you want to keep.'),controls),
     box('Backup and restore',el('p','','Save your planner and pictures to a file to move them between devices. Backups may contain private personal information.'),
       el('p','','Maximum backup file size is ' + (maxBackup / 1048576) + ' MB. Restoring needs extra space for a second copy of your pictures.'),

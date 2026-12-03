@@ -3,6 +3,7 @@ const M = await import('./js/model.js'), S = await import('./js/storage.js');
 const T = await import('./js/timezone.js'), P = await import('./js/media-storage.js');
 const B = await import('./js/backup.js'), E = await import('./js/editors.js'), U = await import('./js/ui.js');
 const C = await import('./js/calendar.js'), G = await import('./js/pictures.js');
+const TA = await import('./js/task-actions.js');
 const { readState:read, update } = S;
 const $ = selector => document.querySelector(selector);
 const check = (condition,label) => { if (!condition) throw new Error(label); };
@@ -158,7 +159,7 @@ window.checks = {
       };
       resume();
       async function add(name, enabled) {
-        $('#add-task').click();
+        $('.composer-more').click();
         const editor = $('#dialog form'), option = editor.querySelector('[type=checkbox]');
         check(!option.checked,'Carry forward defaults off');
         editor.querySelector('[type=text]').value = name;
@@ -374,6 +375,204 @@ window.checks = {
     $('#show-calendar').click();
     await P.removeTask(fake.id);
     eq((await P.pictureKeys()).length,1,'Bulk cleanup');
+  },
+  async streakRules() {
+    const mk = (assignedDate, status) => ({ assignedDate, status });
+    eq(M.streaks([mk('2030-01-01','completed'),mk('2030-01-02','completed'),mk('2030-01-04','completed'),mk('2030-01-05','todo'),
+      mk('2030-01-06','completed'),mk('2030-01-07','todo'),mk('2030-01-09','todo')],'2030-01-07'),{current:1,longest:3},'Rest days skip, unfinished days break, today and future stay open');
+    eq(M.streaks([mk('2030-01-01','completed'),mk('2030-01-02','completed'),mk('2030-01-02','completed')],'2030-01-02'),{current:2,longest:2},'Completed today extends the streak');
+    eq(M.streaks([],'2030-01-02'),{current:0,longest:0},'No history');
+    const legacy = read();
+    delete legacy.prefs.celebrations; delete legacy.prefs.hideCompleted;
+    for (const t of legacy.templates) delete t.repeat;
+    check(M.validate(structuredClone(legacy)),'Saved data without the new optional fields stays valid');
+    const bad = structuredClone(legacy);
+    bad.templates[0].repeat = { start:'2030-01-01', end:null, days:[] };
+    await fails(() => M.validate(bad),'Empty schedule rejected');
+    bad.templates[0].repeat = { start:'2030-01-05', end:'2030-01-01', days:[1] };
+    await fails(() => M.validate(bad),'Backwards range rejected');
+    bad.templates[0].repeat = { start:'2030-01-05', end:null, days:[1], challenge:true };
+    await fails(() => M.validate(bad),'Challenge needs an end');
+    bad.prefs.celebrations = 'yes';
+    delete bad.templates[0].repeat;
+    await fails(() => M.validate(bad),'Preference type checked');
+  },
+  async recurring() {
+    const RealDate = Date, resume = () => window.dispatchEvent(new Event('pageshow'));
+    const extra = [], templates = ['daily-test','weekday-test','challenge-test'];
+    let instant = '2033-03-07T21:30:00Z'; // 01:30 on March 8 in the selected Dubai zone
+    try {
+      window.Date = class extends RealDate {
+        constructor(...args){super(...(args.length ? args : [instant]));}
+        static now(){return RealDate.parse(instant);}
+      };
+      $('nav [data-view=Today]').click();
+      resume();
+      const today = T.dayInZone('Asia/Dubai');
+      check(read().prefs.zone==='Asia/Dubai' && today==='2033-03-08' && T.dayInZone('America/New_York')==='2033-03-07','Planner zone decides the day');
+      const manual = M.makeTask(M.instruction('Dentist'),today);
+      const past = M.makeTask(M.instruction('Finished yesterday'),T.shiftDay(today,-1));
+      M.changeStatus(past,'completed');
+      extra.push(manual.id,past.id);
+      await update(s => {
+        s.tasks.push(manual,past);
+        s.templates.push({ id:'daily-test', name:'Daily test', items:[M.instruction('Cold shower'),M.instruction('Journal')], repeat:{ start:T.shiftDay(today,-5), end:null, days:[0,1,2,3,4,5,6] } },
+          { id:'weekday-test', name:'Weekday test', items:[M.instruction('Team sync')], repeat:{ start:today, end:null, days:[M.weekday(T.shiftDay(today,1))] } },
+          { id:'challenge-test', name:'3 day test', items:[M.instruction('Push-ups')], repeat:{ start:today, end:T.shiftDay(today,2), days:[0,1,2,3,4,5,6], challenge:true } });
+      });
+      const on = (id, day) => read().tasks.filter(t => t.templateId === id && t.assignedDate === day);
+      eq(on('daily-test',today).map(t => t.title),['Cold shower','Journal'],'Daily template creates today’s tasks');
+      check(!on('daily-test',T.shiftDay(today,-1)).length && !on('daily-test',T.shiftDay(today,-5)).length,'Past days are not backfilled');
+      check(!on('weekday-test',today).length,'Unscheduled weekday skipped');
+      eq(on('challenge-test',today).length,1,'Challenge day one');
+      await until(() => $('#tasks').textContent.includes('Day 1 of 3') && $('#hero-description').textContent.startsWith('Day 1 of 3'),'Challenge progress on tasks and hero');
+      await S.reconcileDay(); await update(() => {}); resume();
+      eq(on('daily-test',today).length,2,'Repeated saves never duplicate');
+      await fails(() => update(s => M.applyTemplate(s,'daily-test',today)),'Manual application cannot duplicate generated tasks');
+      for (const t of on('daily-test',today)) await P.removeTask(t.id);
+      await update(() => {}); resume();
+      check(!on('daily-test',today).length,'Deleted generated tasks stay deleted');
+      check(M.taskById(read(),manual.id) && M.taskById(read(),past.id).history.length === 1,'Manual tasks and completion history preserved');
+      instant = '2033-03-08T21:30:00Z'; resume();
+      const next = T.shiftDay(today,1);
+      await until(() => on('daily-test',next).length === 2 && on('weekday-test',next).length === 1,'Next planner day is generated on return');
+      await until(() => $('#tasks').textContent.includes('Day 2 of 3'),'Challenge day two');
+      instant = '2033-03-10T21:30:00Z'; resume();
+      const after = T.shiftDay(today,3);
+      await until(() => on('daily-test',after).length === 2,'Daily schedule continues after a gap');
+      check(!on('challenge-test',after).length && !on('challenge-test',T.shiftDay(today,2)).length,'Challenge ends on time and missed days are not backfilled');
+      E.manageTemplate('daily-test'); find('Duplicate',$('#dialog')).click();
+      await until(() => read().templates.some(t => t.name === 'Daily test (copy)'),'Duplicate template');
+      const copy = read().templates.find(t => t.name === 'Daily test (copy)');
+      check(!copy.repeat,'Duplicates do not inherit the schedule');
+      templates.push(copy.id);
+    } finally {
+      window.Date = RealDate;
+      for (const t of read().tasks.filter(t => extra.includes(t.id) || templates.includes(t.templateId))) await P.removeTask(t.id);
+      await update(s => { s.templates = s.templates.filter(t => !templates.includes(t.id)); });
+      resume();
+    }
+  },
+  async delight() {
+    const RealDate = Date, resume = () => window.dispatchEvent(new Event('pageshow'));
+    let instant = '2034-05-10T08:00:00Z';
+    let day;
+    const dayTasks = () => read().tasks.filter(t => t.assignedDate === day);
+    const row = title => [...document.querySelectorAll('#tasks .task-row')].find(r => r.querySelector('.title-text').textContent === title);
+    const byTitle = title => dayTasks().find(t => t.title === title);
+    try {
+      window.Date = class extends RealDate {
+        constructor(...args){super(...(args.length ? args : [instant]));}
+        static now(){return RealDate.parse(instant);}
+      };
+      $('nav [data-view=Today]').click();
+      resume();
+      day = T.dayInZone('Asia/Dubai');
+      await until(() => $('#hero-date').dateTime === day && !$('#tasks .empty').hidden,'Fresh day shows the empty state');
+      const input = $('#new-task');
+      for (const title of ['Alpha','Bravo','Charlie']) {
+        input.value = title; input.dispatchEvent(new Event('input'));
+        $('.composer').requestSubmit();
+        await until(() => byTitle(title),'Inline add ' + title);
+      }
+      eq([...document.querySelectorAll('#tasks .task-list:not(.done-list) .title-text')].map(n => n.textContent),['Alpha','Bravo','Charlie'],'Rows appear in order');
+      check(input.value === '' && $('#tasks .empty').hidden,'Composer clears');
+      input.value = '   '; $('.composer').requestSubmit(); await later();
+      eq(dayTasks().length,3,'Blank titles ignored');
+
+      row('Alpha').querySelector('.task-title').click();
+      let field = $('.title-input');
+      check(document.activeElement === field,'Rename field focused');
+      field.value = 'Nope'; field.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      check(!$('.title-input') && byTitle('Alpha'),'Escape cancels a rename');
+      row('Alpha').querySelector('.task-title').click();
+      field = $('.title-input'); field.value = '  Alpha prime '; field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+      await until(() => byTitle('Alpha prime'),'Inline rename saves trimmed text');
+      check(document.activeElement === row('Alpha prime').querySelector('.task-title'),'Focus returns to the title');
+
+      const bravoCheck = row('Bravo').querySelector('.check-button');
+      bravoCheck.focus();
+      bravoCheck.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true}));
+      await until(() => dayTasks()[0].title === 'Bravo' && $('#tasks .task-row .title-text').textContent === 'Bravo','Alt+Up reorders');
+      check(document.activeElement === bravoCheck,'Focus stays with the moved task');
+      row('Bravo').querySelector('.menu-button').click();
+      $('#dialog [aria-label="Move down"]').click();
+      await until(() => dayTasks()[1].title === 'Bravo','Menu reorder');
+      U.closeModal();
+
+      row('Charlie').querySelector('.check-button').click();
+      await until(() => byTitle('Charlie').status === 'completed' && !$('#toast-action').hidden,'Completion offers undo');
+      $('#toast-action').click();
+      await until(() => byTitle('Charlie').status === 'todo','Undo completion');
+      check(!byTitle('Charlie').history.length && byTitle('Charlie').completedAt === null,'Undo leaves no reopen record');
+      row('Charlie').querySelector('.check-button').click();
+      await until(() => byTitle('Charlie').status === 'completed','Complete again');
+      document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true}));
+      await until(() => byTitle('Charlie').status === 'todo','Ctrl+Z undoes');
+
+      row('Charlie').querySelector('.check-button').click();
+      await until(() => $('.done-list').contains(row('Charlie')) && $('.done-count').textContent === '1','Completed task settles into the completed group');
+      $('.done-toggle').click();
+      await until(() => read().prefs.hideCompleted === true && $('.done-wrap').hidden && $('.done-toggle').getAttribute('aria-expanded') === 'false','Collapse completed');
+      $('.done-toggle').click();
+      await until(() => read().prefs.hideCompleted === false && !$('.done-wrap').hidden,'Expand completed');
+
+      const bravoId = byTitle('Bravo').id;
+      row('Bravo').querySelector('.menu-button').click();
+      find('Move to another day',$('#dialog')).click();
+      [...document.querySelectorAll('#dialog .choice')].find(b => b.textContent.startsWith('Tomorrow')).click();
+      await until(() => M.taskById(read(),bravoId).assignedDate === T.shiftDay(day,1) && !row('Bravo'),'Move to tomorrow');
+      $('#toast-action').click();
+      await until(() => M.taskById(read(),bravoId).assignedDate === day && row('Bravo'),'Undo move');
+
+      localStorage.removeItem('dominate.celebrated.v1');
+      for (const b of [...document.querySelectorAll('.task-list:not(.done-list) .check-button[aria-checked=false]')]) b.click();
+      await until(() => dayTasks().every(t => t.status === 'completed') && $('.stamp-layer'),'Finishing the day stamps it');
+      eq($('.stamp-layer').textContent,'DOMINATED','Stamp text');
+      check(JSON.parse(localStorage.getItem('dominate.celebrated.v1')).includes(day) && !$('#day-stamp').hidden,'Day remembered and marked');
+      check(Number($('#streak-count').textContent) >= 1 && $('#streak').classList.contains('active'),'Streak counts the day');
+      $('.stamp-layer').remove();
+      const again = byTitle('Bravo').id;
+      document.getElementById('check-' + again).click();
+      await until(() => M.taskById(read(),again).status === 'todo','Reopen');
+      document.getElementById('check-' + again).click();
+      await until(() => M.taskById(read(),again).status === 'completed','Finish again');
+      await later();
+      check(!$('.stamp-layer'),'Revisited days do not celebrate twice');
+
+      instant = '2034-05-11T08:00:00Z'; resume();
+      day = T.dayInZone('Asia/Dubai');
+      await until(() => !$('canvas.confetti') && !$('.stamp-layer'),'Earlier effects finish');
+      await update(s => { s.prefs.celebrations = false; s.tasks.push(M.makeTask(M.instruction('Quiet'),day)); });
+      await until(() => row('Quiet'),'Next day task');
+      row('Quiet').querySelector('.check-button').click();
+      await until(() => byTitle('Quiet').status === 'completed','Complete with celebrations off');
+      await later();
+      check(!$('.stamp-layer') && !$('canvas.confetti'),'Celebrations can be turned off');
+      await update(s => { delete s.prefs.celebrations; });
+
+      const keeper = M.makeTask(M.instruction('With photo'),day);
+      await update(s => s.tasks.push(keeper));
+      await P.addPicture(keeper.id,await imageFile());
+      const photo = M.taskById(read(),keeper.id).attachmentIds[0];
+      await until(() => row('With photo'),'Photo task row');
+      row('With photo').querySelector('.menu-button').click();
+      find('Delete task',$('#dialog')).click();
+      check($('#dialog-title').textContent === 'Delete task?','Tasks with pictures confirm first');
+      find('Delete task',$('#dialog')).click();
+      await until(() => !read().tasks.some(t => t.id === keeper.id) && !$('#toast-action').hidden,'Delete offers undo');
+      check(await P.getPicture(photo),'Pictures wait for the undo window');
+      $('#toast-action').click();
+      await until(() => read().tasks.find(t => t.id === keeper.id)?.attachmentIds[0] === photo,'Undo restores the task and its picture');
+      await TA.deleteTask(keeper.id);
+      window.dispatchEvent(new Event('pagehide'));
+      for (let i = 0; i < 100 && await P.getPicture(photo); i++) await later();
+      check(!await P.getPicture(photo) && !read().cleanup.includes(photo),'Picture erased once the deletion is final');
+    } finally {
+      window.Date = RealDate;
+      for (const t of read().tasks.filter(t => t.assignedDate >= '2034-05-10' && t.assignedDate <= '2034-05-12')) await P.removeTask(t.id);
+      resume();
+    }
   },
   async concurrent(title) { for (let i=0;i<8;i++) await update(s=>s.tasks.push(M.makeTask(M.instruction(title+i),future))); },
   bothTabs() {return ['Right','Left'].every(title=>read().tasks.filter(t=>t.title.startsWith(title)).length===8);},

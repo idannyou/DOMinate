@@ -1,4 +1,4 @@
-import { emptyState, migrate, validate, carryTasksForward } from './model.js';
+import { emptyState, migrate, validate, carryTasksForward, generateRecurring } from './model.js';
 import { dayInZone, deviceZone } from './timezone.js';
 
 export const key = 'dominate.planner.v2';
@@ -48,7 +48,11 @@ export function readState() {
   return legacy === null ? emptyState() : migrate(parse(legacy), dayInZone(deviceZone()));
 }
 // Call while holding the planner lock. A single setItem is the text commit point.
-const settleDay = state => carryTasksForward(state, dayInZone(state.prefs.zone || deviceZone()));
+const settleDay = state => {
+  const today = dayInZone(state.prefs.zone || deviceZone());
+  const carried = carryTasksForward(state, today);
+  return generateRecurring(state, today) || carried;
+};
 export function saveState(state) {
   settleDay(state);
   localStorage.setItem(key, JSON.stringify(validatedState(state)));

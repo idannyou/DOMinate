@@ -33,6 +33,7 @@ export function shiftDay(day, count) {
   d.setUTCDate(d.getUTCDate() + count);
   return d.toISOString().slice(0, 10);
 }
+export const daysBetween = (from, to) => Math.round((dateObject(to) - dateObject(from)) / 86400000);
 export const weekStart = day => shiftDay(day, -((dateObject(day).getUTCDay() + 6) % 7));
 export function shiftMonth(day, count) {
   const d = dateObject(day.slice(0, 7) + '-01');

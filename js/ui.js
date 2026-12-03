@@ -8,7 +8,8 @@ export function el(tag, className, text) {
 }
 const symbols = { today:'f14a', calendar:'f073', templates:'f0c5', settings:'f1de', left:'f104', right:'f105', plus:'f067',
   task:'f00c', photo:'f030', photos:'f03e', menu:'f141', edit:'f040', book:'f02d', list:'f03a', copy:'f0c5',
-  up:'f062', down:'f063', close:'f00d', globe:'f0ac', folder:'f115', trash:'f014', start:'f04b', carry:'f064' };
+  up:'f062', down:'f063', close:'f00d', globe:'f0ac', folder:'f115', trash:'f014', start:'f04b', carry:'f064',
+  undo:'f0e2', repeat:'f01e', move:'f274', more:'f1de', chevron:'f078', check:'f00c' };
 export function icon(name) {
   const node = el('span', 'icon', String.fromCodePoint(parseInt(symbols[name], 16)));
   node.setAttribute('aria-hidden', 'true');
@@ -19,13 +20,57 @@ export function group(className, ...children) {
   node.append(...children);
   return node;
 }
-let timer;
-export function announce(message) {
+let timer, offer = null, paused = false;
+const toast = $('#toast'), toastAction = $('#toast-action');
+function hideToast() {
+  clearTimeout(timer);
+  toast.classList.remove('visible');
+  $('#message').textContent = '';
+  toastAction.hidden = true;
+  offer = null;
+}
+function schedule(ms) {
+  clearTimeout(timer);
+  if (!paused) timer = setTimeout(hideToast, ms);
+}
+// action: { label, run } shows a button such as Undo next to the message.
+export function announce(message, action) {
   const target = $('#dialog').hasAttribute('open') ? $('#dialog-message') : $('#message');
   target.textContent = message;
-  clearTimeout(timer);
-  if (target.id === 'message') timer = setTimeout(() => { target.textContent = ''; }, 5500);
+  if (target.id !== 'message') return;
+  offer = action || null;
+  toastAction.hidden = !action;
+  if (action) toastAction.replaceChildren(icon('undo'), action.label);
+  toast.classList.remove('visible');
+  void toast.offsetWidth;
+  toast.classList.add('visible');
+  schedule(action ? 7000 : 5500);
 }
+let quiet;
+// Screen-reader only, for frequent actions whose result is already visible.
+export function say(message) {
+  const region = $('#sr-status');
+  region.textContent = '';
+  clearTimeout(quiet);
+  quiet = setTimeout(() => { region.textContent = message; }, 60);
+}
+export function undoLatest() {
+  if (!offer) return false;
+  const { run: action } = offer;
+  hideToast();
+  run(action);
+  return true;
+}
+toastAction.addEventListener('click', undoLatest);
+toast.addEventListener('pointerenter', () => { paused = true; clearTimeout(timer); });
+toast.addEventListener('pointerleave', () => { paused = false; schedule(3000); });
+toast.addEventListener('focusin', () => { paused = true; clearTimeout(timer); });
+toast.addEventListener('focusout', () => { paused = false; schedule(3000); });
+document.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'z' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+  if (e.target.closest?.('input,textarea,select,[contenteditable]') || $('#dialog').hasAttribute('open')) return;
+  if (undoLatest()) e.preventDefault();
+});
 export async function run(action) {
   try { await action(); } catch (error) { announce(explain(error)); }
 }

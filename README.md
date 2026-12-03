@@ -10,7 +10,15 @@ A local-first daily planner for routines, travel, and progress pictures. Each ca
 - **Templates** lets you create, rename, edit, reorder, duplicate, and delete reusable checklists. Each application appends independent tasks. After applying a template, you can use it again on that date once you delete all of its tasks for the day. Individual tasks and entire days can also be copied to another date.
 - **Settings** has time zones, list and board layouts, picture review, storage estimates, optional storage protection, and backups. The header clock also opens the searchable zone picker. Select **Use device time** to follow the device again.
 
-Use a task’s **•••** button to start, edit, copy, delete, or inspect its history. Completion takes one tap, including for an unstarted task. Reopening clears its current start and completion times and keeps earlier events.
+Type into **Add a task** below the checklist and press Enter. The field stays open so you can add the next one. The sliders button next to it opens the full editor with notes, category, and carry-forward. Tap a task’s title to rename it in place. Enter saves, Escape cancels. Every completion, deletion, and move shows an **Undo** button for a few seconds. Ctrl+Z or ⌘+Z does the same outside text fields. Finished tasks gather under **Completed**, which you can collapse.
+
+On a touch screen, swipe a task right to complete it. Swipe left to reveal **Move** and **Delete**, or long-press a task and drag it to reorder. With a mouse, drag a task to reorder it. Each gesture has a button equivalent: the checkbox, **••• → Move to another day**, **••• → Delete task**, the **Move up** and **Move down** buttons in the same menu, and Alt+↑/↓ on a focused task.
+
+Use a task’s **•••** button to start, edit, copy, move, reorder, delete, or inspect its history. Completion takes one tap, including for an unstarted task. Reopening clears its current start and completion times and keeps earlier events.
+
+A template can repeat. Open it and choose **Every day**, **Selected weekdays**, or **Fixed-length challenge**, with a start date and an optional end date. When a scheduled day begins in your planner’s time zone, its tasks are added once. Days missed while the planner was closed are not backfilled, and tasks you delete stay deleted. Challenge tasks show their progress, such as **Day 12 of 75**, and stop after the last day. Manual tasks and past days are never changed.
+
+Finishing every task on a day counts toward your streak, which appears next to the progress bar with your longest streak. Days without tasks are rest days and do not break it, and today stays open until it ends. The first time you finish a day, the planner celebrates with confetti and a **DOMINATED** stamp. Revisiting a finished day does not celebrate again. Turn celebrations off in **Settings → Streaks and celebrations**. With reduced motion enabled in the operating system, all actions still work without the decorative motion.
 
 Tasks stay on the day you plan them for unless you turn on **Carry forward** in **Add task** or **••• → Edit task**. At midnight in your planner’s time zone, unfinished opted-in tasks move to the new day. If the planner was closed, they catch up when you return. The checklist shows **Carried from** with the original planned date and **Started** with the actual start time if you used **Start task**. Notes, pictures, and history stay with the same task. Completing a task or switching off carry-forward keeps it on its current date. Copies and template tasks start with carry-forward off.
 
@@ -31,8 +39,10 @@ Use HTTPS or localhost. Opening the HTML as a filesystem URL bypasses the origin
 | Files | Responsibility |
 | --- | --- |
 | `index.html`, `css/to_do.css`, `js/ui.js` | Accessible controls, native dialogs and fallback, responsive layout, feedback, and shared DOM helpers |
-| `js/app.js`, `js/calendar.js` | Active screen, selected day, local clock, daily checklist, month and week grids, and calendar activity |
-| `js/model.js`, `js/editors.js` | Task transitions, independent copies, templates, editors, validation, and legacy migration |
+| `js/app.js`, `js/calendar.js` | Active screen, selected day, local clock, progress and streak, month and week grids, and calendar activity |
+| `js/checklist.js`, `js/gestures.js` | Keyed checklist rows updated in place, inline add and rename, the Completed group, layout animations, and Pointer Events swipe and drag |
+| `js/task-actions.js`, `js/effects.js` | Completion, deletion, moves, and reordering with undo, plus confetti, the stamp, counters, and haptics, all skipped under reduced motion |
+| `js/model.js`, `js/editors.js` | Task transitions, independent copies, templates, repeat schedules, streaks, editors, validation, and legacy migration |
 | `js/timezone.js`, `js/zone-list.js` | IANA zone detection, city search, calendar arithmetic, selected-zone date and time formatting |
 | `js/storage.js` | Versioned structured data, JSON parsing, serialized writes, cross-tab coordination, and storage errors |
 | `js/media-storage.js`, `js/image-processing.js`, `js/pictures.js`, `js/photo-timeline.js` | Image processing, binary storage, reference updates, thumbnail galleries, and recovery |
@@ -55,11 +65,13 @@ The localStorage key `dominate.planner.v2` contains one validated JSON document.
 | --- | --- |
 | `version` | Structured schema version, currently 2 |
 | `tasks` | ID, title, notes, category, assigned date, status, source template ID, UTC timestamps, ordered history, attachment IDs, and any supported legacy sticker |
-| `templates` | ID, name, and an ordered array of task instructions with title, notes, and category |
+| `templates` | ID, name, an ordered array of task instructions with title, notes, and category, and an optional `repeat` schedule |
 | `applied` | Template ID and day pairs used to prevent duplicate applications |
-| `prefs` | Selected view, layout, and IANA zone. A null zone follows the device |
+| `prefs` | Selected view, layout, and IANA zone. A null zone follows the device. Optional `celebrations: false` and `hideCompleted: true` |
 | `migrationDate` | Day used for undated legacy cards, or null for a fresh planner |
 | `cleanup` | Explicitly retired picture IDs awaiting physical removal |
+
+A `repeat` object has a `start` day, an `end` day or null, the weekdays it runs on (0 is Sunday), an optional `challenge: true`, and `last`, the most recent day it was checked. Generation runs under the write lock together with carry-forward, so two tabs cannot add the same tasks twice. A day's manual order is the order of its tasks in `tasks`. Streaks are calculated from tasks and never stored. The days that already celebrated are kept under the separate key `dominate.celebrated.v1`. Documents and backups without the new optional fields load unchanged.
 
 Task status is `todo`, `started`, or `completed`. History entries have an event type of `started`, `completed`, or `reopened` and an `at` time. Copies receive a new ID and creation time, empty history and attachments, and a fresh to-do state. The browser’s atomic `setItem` commits each validated structured update. Writers reread the latest state under a shared Web Lock. Other tabs refresh from storage events. Engines without Web Locks use the scoped service worker to serialize saves.
 
@@ -72,7 +84,7 @@ The library picker accepts multiple files. The separate camera input requests en
 Task and settings galleries display up to 24 pictures per page. They load thumbnails near the visible area, fetch the full Blob on selection, and release object URLs when the gallery or viewer closes.
 
 - **Attach** waits for the IndexedDB transaction to complete before saving the reference. A failed reference write triggers a compensating delete. Each file in a multi-file selection commits separately.
-- **Remove** saves the reference removal and a cleanup entry together, then deletes the picture. Task deletion queues all its pictures the same way. Interrupted cleanup resumes on a later open.
+- **Remove** saves the reference removal and a cleanup entry together, then deletes the picture. Deleting a task with pictures asks for confirmation, then keeps its pictures during the 12-second undo window. They are queued for cleanup once the window closes or the page is hidden. Interrupted cleanup resumes on a later open.
 - **Recover** through Settings → Review pictures. Unlinked records are retained for review. Recovery rechecks ownership and cleanup state while holding the write lock. A missing original task can be recreated as a recovered-pictures task. Missing picture links can be removed explicitly.
 - **Blocked storage** leaves the text planner usable when IndexedDB is unavailable. Settings offers a clearly marked text-only backup in that case. If structured storage itself is unreadable, the recovery screen offers the original saved text and a backup restore.
 
@@ -113,5 +125,8 @@ The following checks ran in desktop Chrome 159 using the `/DOMinate/` subdirecto
 | Pictures and storage, 16–30 | Simulated multiple native file selections, camera input configuration, binary records, resize dimensions, synthetic EXIF rotation and metadata removal, previews and enlarged viewing, missing links, invalid files, failed writes in both stores, interrupted upload recovery, deferred deletion, unavailable IndexedDB, two-tab writes, and paged lazy rendering with 220 pictures |
 | Backup and restore, 31–35 | Full export and restore into a clean browser context, restored ownership, image hashes, and byte counts, corrupted JSON/images, incompatible versions, interrupted staging, and rollback on insufficient storage |
 | Mobile and offline, 36–42 | All four views at 320, 375, 390, 430, 768, and 1366 pixels, keyboard form submission and Escape, reduced-motion mode, manifest inspection, offline reload and edits, offline picture upload and export, and a worker version upgrade preserving both data stores |
+| Daily flow, 43–48 | Inline add with Enter, blank input ignored, in-place rename with Escape and Enter, Alt+arrow and menu reordering, completion and deletion undo with clean history, Ctrl+Z, the collapsible Completed group, moving to tomorrow, and picture cleanup deferred until the undo window closes |
+| Gestures, 49–52 | Emulated touch input for swipe-right completion, vertical scrolling over tasks without side effects, swipe-left Delete followed by undo, closing an open row, long-press drag, mouse drag without a rename, and no confetti under reduced motion |
+| Repeats and streaks, 53–57 | Daily, weekday, and 75-day challenge templates in the Dubai zone, no backfill or duplicates, deleted tasks staying deleted, challenge day labels and end, streak and longest-streak rules with rest days, one celebration per day, the celebrations setting, and legacy documents without the new fields |
 
 Quota failures were injected at browser storage API boundaries. Phone file selections used generated images. Actual camera capture, EXIF orientation across phone camera models, platform HEIC support, real storage pressure, VoiceOver/TalkBack, virtual keyboards, and installation from iOS or Android system UI still require physical-device verification. The automated checks used a local replica of the Pages path. They do not constitute a live deployment test.
