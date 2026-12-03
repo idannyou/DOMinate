@@ -1,5 +1,5 @@
-import { views, changeStatus, taskById } from './model.js';
-import { key, legacyKey, initialize, readState, update, explain } from './storage.js';
+import { views, changeStatus, taskById, needsCarry } from './model.js';
+import { key, legacyKey, initialize, readState, update, explain, reconcileDay } from './storage.js';
 import { deviceZone, dayInZone, dateLabel, localTime, shiftDay, shiftMonth } from './timezone.js';
 import { database, flushCleanup } from './media-storage.js';
 import { $, el, button, icon, group, announce, run } from './ui.js';
@@ -38,6 +38,7 @@ function tick() {
 function refresh() {
   state = readState();
   tick();
+  if (state.tasks.some(t => needsCarry(t,today))) run(reconcileDay);
   days = calendarData(state.tasks,zone);
   render();
 }
@@ -63,6 +64,19 @@ function taskRow(t) {
   const content = group('task-content');
   content.append(el('span','badge',t.status === 'started' ? 'In progress · ' + t.category : t.category),el('h3','',t.title));
   if (t.notes) content.append(el('p','',t.notes));
+  const shortDay = day => dateLabel(day,{month:'short',day:'numeric',...(day.slice(0,4) === today.slice(0,4) ? {} : {year:'numeric'})});
+  const meta = group('task-meta');
+  if (t.originalDate || (t.carryForward && !done)) {
+    const tag = el('span','carry-tag');
+    tag.append(icon('carry'),t.originalDate ? 'Carried from ' + shortDay(t.originalDate) : 'Carries forward');
+    meta.append(tag);
+  }
+  if (t.startedAt) {
+    const start = el('time','', 'Started ' + shortDay(dayInZone(zone,t.startedAt)) + ' · ' + localTime(zone,t.startedAt));
+    start.dateTime = t.startedAt;
+    meta.append(start);
+  }
+  if (meta.childElementCount) content.append(meta);
   if (t.gif) {
     const img = el('img'); img.loading = 'lazy'; img.src = t.gif; img.alt = t.gifAlt || 'Board sticker';
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -128,6 +142,12 @@ function render() {
   $('#hero-date').dateTime = daily ? selected : today;
   const title = photos ? ['My ','photos'] : view === 'Today' ? ['My daily ','planner'] : view === 'Calendar' ? ['My ','calendar'] : view === 'Templates' ? ['My ','templates'] : ['Planner ','settings'];
   $('#heading').replaceChildren(title[0],el('em','',title[1]),el('b','','.'));
+  $('#hero-description').textContent = photos ? 'Your progress in pictures, one day at a time.' : {
+    Today:selected === today ? 'A clear view of what matters today.' : 'Your tasks and routines for this day.',
+    Calendar:'Revisit a day or make room for what’s next.',
+    Templates:'Keep your favorite routines ready to use.',
+    Settings:'Set up your planner and look after your data.'
+  }[view];
   document.title = view + ' · DOMinate';
   $('#daily').hidden = !daily; $('#date-panel').hidden = !daily;
   $('#calendar-switch').hidden = view !== 'Calendar';
@@ -180,7 +200,7 @@ async function start() {
   document.addEventListener('visibilitychange',() => { if (!document.hidden) run(publicRefresh); });
   window.addEventListener('pageshow',() => run(publicRefresh));
   const clock = () => {
-    if (tick()) { days = calendarData(state.tasks,zone); render(); }
+    if (tick() || state.tasks.some(t => needsCarry(t,today))) run(publicRefresh);
     setTimeout(clock,60000 - (Date.now() % 60000) + 25);
   };
   clock();

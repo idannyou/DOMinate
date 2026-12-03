@@ -146,6 +146,85 @@ window.checks = {
     const day=T.dayInZone('Asia/Dubai',task().history[0].at);
     check(C.calendarData(read().tasks,'Asia/Dubai').get(day).events.some(e=>e.assigned===future),'Calendar cross-day activity');
   },
+  async carryForward() {
+    const RealDate = Date, first = '2031-12-30';
+    const ids = [];
+    let instant = first + 'T19:58:00Z'; // 23:58 in the planner's selected Dubai zone
+    const resume = () => window.dispatchEvent(new Event('pageshow'));
+    try {
+      window.Date = class extends RealDate {
+        constructor(...args){super(...(args.length ? args : [instant]));}
+        static now(){return RealDate.parse(instant);}
+      };
+      resume();
+      async function add(name, enabled) {
+        $('#add-task').click();
+        const editor = $('#dialog form'), option = editor.querySelector('[type=checkbox]');
+        check(!option.checked,'Carry forward defaults off');
+        editor.querySelector('[type=text]').value = name;
+        if (enabled) option.click();
+        editor.requestSubmit();
+        await until(()=>!$('#dialog').open,'Save carry preference');
+        const id = read().tasks.at(-1).id;
+        ids.push(id); return id;
+      }
+      const fixed = await add('Stay here',false), active = await add('Draft proposal',true);
+      const pending = await add('Send invoice',true), done = await add('File receipt',true);
+      const get = id => M.taskById(read(),id);
+      const row = id => document.getElementById('check-'+id)?.closest('.task');
+      row(active).querySelector('[aria-label^="Actions for"]').click();
+      find('Start task',$('#dialog')).click();
+      await until(()=>!$('#dialog').open,'Start task before midnight');
+      await P.addPicture(active,await imageFile());
+      const started = get(active);
+      row(done).querySelector('.check-button').click();
+      await until(()=>get(done).status==='completed','Finish before midnight');
+      const next = M.makeTask(M.instruction('Scheduled later'),'2032-01-08');
+      next.carryForward = true; ids.push(next.id);
+      await update(s=>{delete M.taskById(s,fixed).carryForward; s.tasks.push(next);}); // older v2 record
+      instant = first + 'T20:01:00Z';
+      resume();
+      await until(()=>get(active).assignedDate==='2031-12-31','Roll on selected-zone midnight');
+      eq([get(fixed).assignedDate,get(done).assignedDate,get(next.id).assignedDate],[first,first,'2032-01-08'],'Fixed, completed and future tasks do not roll');
+      eq([get(active).id,get(active).startedAt,get(active).history,get(active).attachmentIds],
+        [started.id,started.startedAt,started.history,started.attachmentIds],'Roll the same task without losing start, history or photos');
+      check(row(active).innerText.includes('Carried from Dec 30') && row(active).innerText.includes('Started Dec 30 · 11:58 PM'),'Show origin separately from actual local start');
+      check(!row(pending).querySelector('time') && !get(pending).startedAt,'No invented start');
+      row(pending).querySelector('[aria-label^="Actions for"]').click();
+      find('Edit task',$('#dialog')).click();
+      const option = $('#dialog input[type=checkbox]');
+      check(option.checked,'Editor remembers opt-in');
+      option.click(); $('#dialog form').requestSubmit();
+      await until(()=>!$('#dialog').open,'Turn off carry forward');
+      instant = '2032-01-04T10:00:00Z';
+      resume(); resume();
+      await until(()=>get(active).assignedDate==='2032-01-04','Catch up across missed days');
+      eq(get(active).originalDate,first,'Retain original date across multiple carries');
+      eq(get(pending).assignedDate,'2031-12-31','Opt-out stays put');
+      check(!row(pending) && read().tasks.filter(t=>t.id===active).length===1 && $('#fraction').textContent==='0 of 1 complete','Daily checklist counts carried task only once');
+      await B.restoreBackup(await B.inspectBackup(await B.exportBackup()));
+      check(get(active).carryForward && get(active).originalDate===first && get(active).startedAt===started.startedAt,'Carry metadata survives backup restore');
+      row(active).querySelector('.check-button').click();
+      await until(()=>get(active).status==='completed','Finish carried task');
+      instant = '2032-01-05T10:00:00Z'; resume();
+      eq(get(active).assignedDate,'2032-01-04','Completion stops rollover');
+      await update(s=>M.copyTasks(s,'2032-01-04','2032-01-07',active));
+      const copy = read().tasks.at(-1); ids.push(copy.id);
+      check(!copy.carryForward && !copy.originalDate && !copy.startedAt,'Copies start fresh, not carried');
+      await update(s=>{
+        M.applyTemplate(s,'morning',first);
+        for (const t of s.tasks.filter(t=>t.templateId==='morning' && t.assignedDate===first)) {
+          ids.push(t.id); t.carryForward = true;
+        }
+      });
+      check(read().applied.some(a=>a.id==='morning' && a.day===first),'Carry does not erase the original template application');
+      check(!read().applied.some(a=>a.id==='morning' && a.day==='2032-01-05'),'Carry does not use up today’s template');
+    } finally {
+      window.Date = RealDate;
+      for (const id of ids) await P.removeTask(id);
+      resume();
+    }
+  },
   async pictures() {
     const c=document.createElement('canvas'); c.width=32; c.height=16;
     const jpeg=new Uint8Array(await (await new Promise(r=>c.toBlob(r,'image/jpeg'))).arrayBuffer());

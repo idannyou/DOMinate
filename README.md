@@ -12,6 +12,8 @@ A local-first daily planner for routines, travel, and progress pictures. Each ca
 
 Use a task’s **•••** button to start, edit, copy, delete, or inspect its history. Completion takes one tap, including for an unstarted task. Reopening clears its current start and completion times and keeps earlier events.
 
+Tasks stay on the day you plan them for unless you turn on **Carry forward** in **Add task** or **••• → Edit task**. At midnight in your planner’s time zone, unfinished opted-in tasks move to the new day. If the planner was closed, they catch up when you return. The checklist shows **Carried from** with the original planned date and **Started** with the actual start time if you used **Start task**. Notes, pictures, and history stay with the same task. Completing a task or switching off carry-forward keeps it on its current date. Copies and template tasks start with carry-forward off.
+
 ## Run and deploy
 
 Serve the repository root as static files. For local development, run the following in this directory and open `http://localhost:8000/`.
@@ -41,7 +43,7 @@ The active app uses native ES modules and DOM APIs. User-entered content is rend
 
 ### Dates and history
 
-`assignedDate` is a civil date such as `2026-12-03`. Event times are UTC ISO strings. Formatting uses `Intl.DateTimeFormat` with the selected zone, including its daylight-saving rules. Date-only week and month navigation uses UTC calendar arithmetic. The app enumerates supported zones where possible, checks its bundled fallback list against the browser, and accepts valid IANA aliases entered directly.
+`assignedDate` is a civil date such as `2026-12-03`. On the first carry, `originalDate` records the previous assignment. Subsequent carries advance only `assignedDate`; browsing future dates does not move tasks. Existing version-2 tasks and backups without `carryForward` are treated as opted out. Event times are UTC ISO strings. Formatting uses `Intl.DateTimeFormat` with the selected zone, including its daylight-saving rules. Date-only week and month navigation uses UTC calendar arithmetic. The app enumerates supported zones where possible, checks its bundled fallback list against the browser, and accepts valid IANA aliases entered directly.
 
 The current clock updates at minute boundaries, on returning to the page, and after a zone change. A screen following today follows the new local date. A deliberately selected historical or future checklist stays on its assigned date.
 

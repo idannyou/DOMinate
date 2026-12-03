@@ -29,8 +29,20 @@ export function makeTask(item, day, templateId = null) {
   return {
     ...instruction(item.title.trim(), item.notes || '', item.category || 'Personal'), id: uid(),
     assignedDate: day, status: 'todo', templateId, createdAt: now(), startedAt: null, completedAt: null,
-    history: [], attachmentIds: []
+    carryForward: false, history: [], attachmentIds: []
   };
+}
+export const needsCarry = (task, today) =>
+  task.carryForward === true && task.status !== 'completed' && task.assignedDate < today;
+export function carryTasksForward(state, today) {
+  let changed = false;
+  for (const task of state.tasks) {
+    if (!needsCarry(task, today)) continue;
+    task.originalDate ??= task.assignedDate;
+    task.assignedDate = today;
+    changed = true;
+  }
+  return changed;
 }
 export function taskById(state, id) {
   const task = state.tasks.find(t => t.id === id);
@@ -73,7 +85,7 @@ const timestamp = s => str(s) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z
 const nullableTime = s => s === null || timestamp(s);
 const only = (object, keys) => object && typeof object === 'object' && Object.keys(object).every(key => keys.includes(key));
 const itemKeys = ['title','notes','category'];
-const taskKeys = [...itemKeys,'id','assignedDate','status','templateId','createdAt','startedAt','completedAt','attachmentIds','history','gif','gifAlt'];
+const taskKeys = [...itemKeys,'id','assignedDate','carryForward','originalDate','status','templateId','createdAt','startedAt','completedAt','attachmentIds','history','gif','gifAlt'];
 const fields = i => i && nonempty(i.title) && str(i.notes) && str(i.category);
 const ids = list => Array.isArray(list) && list.every(nonempty) && unique(list);
 export function validate(s) {
@@ -81,6 +93,8 @@ export function validate(s) {
   requireValue(only(s.prefs,['zone','view','layout']) && views.includes(s.prefs?.view) && ['list', 'board'].includes(s.prefs.layout) && (s.prefs.zone === null || validZone(s.prefs.zone)));
   requireValue(s.migrationDate === null || validDay(s.migrationDate));
   requireValue(s.tasks.every(t => only(t,taskKeys) && fields(t) && nonempty(t.id) && validDay(t.assignedDate) && ['todo', 'started', 'completed'].includes(t.status)
+    && (t.carryForward === undefined || typeof t.carryForward === 'boolean')
+    && (t.originalDate === undefined || (validDay(t.originalDate) && t.originalDate < t.assignedDate))
     && (t.status !== 'todo' || (t.startedAt === null && t.completedAt === null))
     && (t.status !== 'started' || (timestamp(t.startedAt) && t.completedAt === null))
     && (t.status !== 'completed' || t.createdAt === null || timestamp(t.completedAt))

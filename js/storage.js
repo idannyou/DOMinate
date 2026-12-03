@@ -1,4 +1,4 @@
-import { emptyState, migrate, validate } from './model.js';
+import { emptyState, migrate, validate, carryTasksForward } from './model.js';
 import { dayInZone, deviceZone } from './timezone.js';
 
 export const key = 'dominate.planner.v2';
@@ -37,7 +37,7 @@ export function parse(raw) {
 function validatedState(state) {
   validate(state);
   // Copies keep their template ID, but only applying a template creates a day record.
-  const taskPairs = new Set(state.tasks.filter(t => t.templateId).map(t => t.assignedDate + '/' + t.templateId));
+  const taskPairs = new Set(state.tasks.filter(t => t.templateId).map(t => (t.originalDate ?? t.assignedDate) + '/' + t.templateId));
   state.applied = state.applied.filter(a => taskPairs.has(a.day + '/' + a.id));
   return state;
 }
@@ -48,9 +48,17 @@ export function readState() {
   return legacy === null ? emptyState() : migrate(parse(legacy), dayInZone(deviceZone()));
 }
 // Call while holding the planner lock. A single setItem is the text commit point.
+const settleDay = state => carryTasksForward(state, dayInZone(state.prefs.zone || deviceZone()));
 export function saveState(state) {
+  settleDay(state);
   localStorage.setItem(key, JSON.stringify(validatedState(state)));
   window.dispatchEvent(new Event('plannerchange'));
+}
+export function reconcileDay() {
+  return locked(() => {
+    const state = readState();
+    if (settleDay(state)) saveState(state);
+  });
 }
 export function initialize() {
   if (localStorage.getItem(key) !== null) return readState();
@@ -63,6 +71,8 @@ export function initialize() {
 export function update(change) {
   return locked(() => {
     const state = readState();
+    // A check-off just after midnight belongs to the new day even before the clock repaints.
+    settleDay(state);
     const result = change(state);
     saveState(state);
     return result;

@@ -9,7 +9,7 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const mime = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.webp':'image/webp','.gif':'image/gif','.png':'image/png','.woff2':'font/woff2' };
+const mime = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.webp':'image/webp','.svg':'image/svg+xml','.gif':'image/gif','.png':'image/png','.woff2':'font/woff2' };
 let offline = false, revision = false;
 const server = createServer(async (req,res) => {
   try {
@@ -85,7 +85,7 @@ try {
   await page.evaluate(`localStorage.setItem('dominate.task-board.v1',JSON.stringify({layout:'board',tasks:[
     {id:'legacy',title:'Old note',notes:'Original notes',category:'Creative',done:true,gif:'./images/fluent-emoji/coffee.gif'}]}));`);
   await page.go(); await installHelpers(page);
-  const scenarios = ['migration','tasks','templateReuse','timezones','pictures','timeline','failures','backup','largeGallery'];
+  const scenarios = ['migration','tasks','templateReuse','timezones','carryForward','pictures','timeline','failures','backup','largeGallery'];
   for (const name of scenarios) { await page.evaluate('checks.' + name + '()'); report(name); }
 
   const second = await tab(context);

@@ -8,7 +8,7 @@ export function el(tag, className, text) {
 }
 const symbols = { today:'f14a', calendar:'f073', templates:'f0c5', settings:'f1de', left:'f104', right:'f105', plus:'f067',
   task:'f00c', photo:'f030', photos:'f03e', menu:'f141', edit:'f040', book:'f02d', list:'f03a', copy:'f0c5',
-  up:'f062', down:'f063', close:'f00d', globe:'f0ac', folder:'f115', trash:'f014', start:'f04b' };
+  up:'f062', down:'f063', close:'f00d', globe:'f0ac', folder:'f115', trash:'f014', start:'f04b', carry:'f064' };
 export function icon(name) {
   const node = el('span', 'icon', String.fromCodePoint(parseInt(symbols[name], 16)));
   node.setAttribute('aria-hidden', 'true');

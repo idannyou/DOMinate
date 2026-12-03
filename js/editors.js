@@ -1,6 +1,6 @@
 import { taskById, templateById, makeTask, applyTemplate, changeStatus, copyTasks, instruction, uid, requireValue } from './model.js';
 import { readState, update } from './storage.js';
-import { dateLabel, dayInZone, localTime, shiftDay } from './timezone.js';
+import { dateLabel, dayInZone, deviceZone, localTime, shiftDay } from './timezone.js';
 import { removeTask } from './media-storage.js';
 import { el, group, button, icon, modal, field, form, announce, complete, confirmAction, closeModal } from './ui.js';
 
@@ -10,25 +10,41 @@ const trim = input => {
   return text;
 };
 export function editTask(day, id) {
-  const original = id && taskById(readState(), id);
+  const state = readState();
+  const original = id && taskById(state, id);
   const body = modal(id ? 'Edit task' : 'Add a task');
   const title = field('Task name', original?.title, 'text', true);
   const notes = field('Notes (optional)', original?.notes, 'textarea');
   const category = field('Category', original?.category || 'Personal');
+  const carry = el('input');
+  carry.type = 'checkbox';
+  carry.checked = original?.carryForward === true;
+  const option = el('label','carry-option');
+  const optionText = el('span');
+  const label = el('strong','','Carry forward');
+  const past = day < dayInZone(state.prefs.zone || deviceZone());
+  const hint = el('small','',past && original?.status !== 'completed'
+    ? 'Move to today, then carry forward until complete.'
+    : 'Move this task to the next day until it’s complete.');
+  label.id = 'carry-label'; hint.id = 'carry-hint';
+  carry.setAttribute('aria-labelledby',label.id);
+  carry.setAttribute('aria-describedby',hint.id);
+  optionText.append(label,hint);
+  option.append(optionText,carry);
   const editor = form(id ? 'Save changes' : 'Add task', async () => {
     const item = instruction(trim(title.input), notes.input.value.trim(), category.input.value.trim() || 'Personal');
     await update(s => {
       if (id) {
         const t = taskById(s, id);
-        requireValue(['title','notes','category'].every(key => original[key] === t[key]), 'This task changed in another tab. Reopen it to edit the latest version.');
-        Object.assign(t, item);
-      } else s.tasks.push(makeTask(item, day));
+        requireValue(['title','notes','category','carryForward'].every(key => original[key] === t[key]), 'This task changed in another tab. Reopen it to edit the latest version.');
+        Object.assign(t, item, { carryForward:carry.checked });
+      } else s.tasks.push({ ...makeTask(item, day), carryForward:carry.checked });
     });
-    complete(id ? 'Task updated.' : 'Task added.');
+    complete(past && carry.checked && original?.status !== 'completed' ? 'Task carried forward to today.' : id ? 'Task updated.' : 'Task added.');
   });
   const more = el('details');
   more.append(el('summary','','Category'), category.wrap);
-  editor.node.append(el('p','subtle',dateLabel(day)), title.wrap, notes.wrap, more, editor.actions);
+  editor.node.append(el('p','subtle',dateLabel(day)), title.wrap, notes.wrap, more, option, editor.actions);
   body.append(editor.node);
   title.input.focus();
 }
@@ -47,6 +63,7 @@ export function taskMenu(id, zone) {
   const t = taskById(readState(), id);
   const body = modal('Task details');
   body.append(el('h3','',t.title), el('p','subtle',statusNames[t.status] + ' · Assigned ' + t.assignedDate));
+  if (t.originalDate) body.append(el('p','subtle','Originally planned for ' + dateLabel(t.originalDate,{month:'long',day:'numeric',year:'numeric'}) + '.'));
   const menu = group('row', button('Edit task','secondary',() => editTask(t.assignedDate,id),'edit'),
     button('Copy to day','secondary',() => copyDialog(t.assignedDate,id),'copy'));
   if (t.status === 'todo') menu.prepend(button('Start task','primary',async () => {
