@@ -76,7 +76,7 @@ export function renderSettings(root, s, day, available) {
   const protect = button('Request storage protection','secondary',async () => {
     const granted = await navigator.storage.persist();
     persistent.textContent = granted ? 'Storage protection is on.' : 'Your browser did not grant protection. Save a backup regularly.';
-    if (granted) protect.disabled = true;
+    protect.hidden = granted;
   });
   const controls = group('row',button('Review pictures','secondary',() => reviewPictures(day),'photos'));
   controls.querySelector('button').disabled = !available;
@@ -121,7 +121,11 @@ export function renderSettings(root, s, day, available) {
         if (Number.isFinite(quota) && Number.isFinite(usage)) estimate.textContent = size(usage) + ' used by this site · about ' + size(Math.max(0,quota-usage)) + ' available.';
       } catch { estimate.textContent = 'Your browser could not estimate available space.'; }
     }
-    if (navigator.storage?.persisted && await navigator.storage.persisted().catch(() => false)) { persistent.textContent = 'Storage protection is on.'; protect.disabled = true; }
+    if (navigator.storage?.persisted) {
+      const on = await navigator.storage.persisted().catch(() => false);
+      persistent.textContent = on ? 'Storage protection is on.' : 'The planner asks your browser to protect its data automatically. Your browser hasn’t allowed it yet, so save a backup regularly.';
+      protect.hidden = on;
+    }
     if (!available) { storage.textContent = 'Picture storage is unavailable. Your text checklist still works.'; return; }
     try {
       const { count, bytes, owners } = await pictureSummary();

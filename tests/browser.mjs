@@ -84,7 +84,12 @@ try {
   await page.go(origin + '/outside');
   await page.evaluate(`localStorage.setItem('dominate.task-board.v1',JSON.stringify({layout:'board',tasks:[
     {id:'legacy',title:'Old note',notes:'Original notes',category:'Creative',done:true,gif:'./images/fluent-emoji/coffee.gif'}]}));`);
-  await page.go(); await installHelpers(page);
+  await page.go();
+  await page.until("document.querySelector('#message').textContent === 'Ready to use offline.'");
+  await page.go(); await sleep(800);
+  assert.notEqual(await page.evaluate("document.querySelector('#message').textContent"),'Ready to use offline.','Offline notice appears only on the first visit');
+  report('Ready to use offline notice once the shell is cached');
+  await installHelpers(page);
   const scenarios = ['migration','tasks','templateReuse','timezones','carryForward','pictures','timeline','failures','backup','largeGallery','streakRules','recurring','delight'];
   for (const name of scenarios) { await page.evaluate('checks.' + name + '()'); report(name); }
 

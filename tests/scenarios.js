@@ -86,7 +86,7 @@ window.checks = {
     await update(s=>{s.prefs.layout='list';});
     $('#use-template').click(); $('#dialog button[aria-label="Apply 75 Hard"]').click();
     await until(()=>!$('#dialog').open,'Two tap application');
-    check(document.querySelectorAll('.task').length===6,'Applied to actual today alongside existing task');
+    check(document.querySelectorAll('.task').length===7,'Applied to actual today alongside existing task');
     const checkbox=document.querySelectorAll('[role=checkbox]')[1]; checkbox.click();
     await until(()=>document.getElementById(checkbox.id).getAttribute('aria-checked')==='true','One tap completion');
     E.manageTemplate(id); find('Duplicate',$('#dialog')).click();
@@ -386,6 +386,13 @@ window.checks = {
     delete legacy.prefs.celebrations; delete legacy.prefs.hideCompleted;
     for (const t of legacy.templates) delete t.repeat;
     check(M.validate(structuredClone(legacy)),'Saved data without the new optional fields stays valid');
+    const combined = () => M.instruction('Complete two 45-minute workouts','Do at least one workout outdoors.');
+    const starters = { templates:[{ id:'75-hard', items:[combined(), M.instruction('Read')] }, { id:'mine', items:[combined()] }] };
+    M.upgradeStarters(M.upgradeStarters(starters));
+    eq(starters.templates[0].items.map(i => i.title),['45-minute indoor workout','45-minute outdoor workout','Read'],'Bundled 75 Hard gets separate workouts once');
+    eq(starters.templates[1].items.length,1,'Personal templates are untouched');
+    const edited = { templates:[{ id:'75-hard', items:[M.instruction('Complete two 45-minute workouts','My gym plan')] }] };
+    eq(M.upgradeStarters(edited).templates[0].items[0].notes,'My gym plan','Edited workout steps are kept');
     const bad = structuredClone(legacy);
     bad.templates[0].repeat = { start:'2030-01-01', end:null, days:[] };
     await fails(() => M.validate(bad),'Empty schedule rejected');

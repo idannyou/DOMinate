@@ -8,9 +8,10 @@ export function requireValue(condition, message = 'This planner contains unreada
   if (!condition) throw new Error(message);
 }
 export const instruction = (title, notes = '', category = 'Personal') => ({ title, notes, category });
+const workouts = () => [instruction('45-minute indoor workout'), instruction('45-minute outdoor workout', 'Whatever the weather.')];
 const starterTemplates = [
   { id: '75-hard', name: '75 Hard', items: [
-    instruction('Complete two 45-minute workouts', 'Do at least one workout outdoors.'),
+    ...workouts(),
     instruction('Follow your diet', 'No cheat meals or alcohol.'),
     instruction('Drink one gallon of water'), instruction('Read 10 pages of nonfiction'), instruction('Take a progress picture')
   ] },
@@ -18,6 +19,13 @@ const starterTemplates = [
     instruction('Drink a glass of water'), instruction('Stretch for five minutes'), instruction('Choose today’s priority')
   ] }
 ];
+// Splits the original combined workout step in an unedited 75 Hard template.
+export function upgradeStarters(state) {
+  const items = state.templates.find(t => t.id === '75-hard')?.items;
+  const index = items?.findIndex(i => i.title === 'Complete two 45-minute workouts' && i.notes === 'Do at least one workout outdoors.') ?? -1;
+  if (index >= 0) items.splice(index, 1, ...workouts().map(w => ({ ...w, category: items[index].category })));
+  return state;
+}
 export function emptyState() {
   return {
     version: 2, tasks: [], templates: structuredClone(starterTemplates), applied: [], cleanup: [],

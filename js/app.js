@@ -220,4 +220,16 @@ async function start() {
   render();
 }
 start();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register(new URL('../sw.js',import.meta.url)).catch(() => announce('Offline access could not be prepared. Reopen the planner while online.'));
+async function prepareOffline() {
+  const failed = () => announce('Offline access could not be prepared. Reopen the planner while online.');
+  try {
+    const registration = await navigator.serviceWorker.register(new URL('../sw.js',import.meta.url));
+    const worker = registration.active ? null : registration.installing || registration.waiting;
+    worker?.addEventListener('statechange',() => {
+      if (worker.state === 'activated') announce('Ready to use offline.');
+      else if (worker.state === 'redundant') failed();
+    });
+  } catch { failed(); }
+}
+if ('serviceWorker' in navigator) prepareOffline();
+if (navigator.storage?.persist) navigator.storage.persisted().then(on => on || navigator.storage.persist()).catch(() => {});

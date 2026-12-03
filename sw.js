@@ -1,5 +1,5 @@
 const prefix = 'dominate-shell-' + new URL(self.registration.scope).pathname + '-';
-const cacheName = prefix + 'v4';
+const cacheName = prefix + 'v5';
 const assets = [
   './', './index.html', './manifest.webmanifest', './css/to_do.css', './css/font-awesome/fonts/fontawesome-webfont.woff2',
   './images/favicon.ico', './images/daybreak.svg', './images/icon-192.png', './images/icon-512.png', './images/apple-touch-icon.png',
