@@ -19,14 +19,6 @@ DOMinate(() => {
   const get = selector => document.querySelector(selector);
   let tasks = starterTasks.slice();
   let layout = 'board';
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (saved && Array.isArray(saved.tasks)) {
-      tasks = saved.tasks;
-      layout = saved.layout === 'list' ? 'list' : 'board';
-    }
-  } catch { /* The board also works when browser storage is unavailable. */ }
-
   let location;
   let editing;
   let dragged;
@@ -38,8 +30,11 @@ DOMinate(() => {
     clearTimeout(timer);
     timer = setTimeout(() => { get('#message').textContent = ''; }, 4000);
   }
-  function save() {
-    try { localStorage.setItem(storageKey, JSON.stringify({ tasks, layout })); }
+  function save(message) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ tasks, layout }));
+      if (message) announce(message);
+    }
     catch { announce('Browser storage is unavailable. Changes will last for this session.'); }
   }
   function edit(task) {
@@ -56,9 +51,8 @@ DOMinate(() => {
     if (task.done === done) return;
     task.done = done;
     render();
-    save();
+    save(done ? 'Task completed.' : 'Task moved to To do.');
     focusCard(task.id, '.toggle');
-    announce(done ? 'Task completed.' : 'Task moved to To do.');
   }
   function focusCard(id, control) {
     const card = Array.from(document.querySelectorAll('.note')).find(note => note.dataset.id === id);
@@ -117,16 +111,14 @@ DOMinate(() => {
     tasks = tasks.filter(task => task !== editing);
     editor.close();
     render();
-    save();
+    save('Task deleted.');
     get('.add-task').focus();
-    announce('Task deleted.');
   });
   DOMinate('#clear').on('click', () => {
     tasks = tasks.filter(task => !task.done);
     render();
-    save();
+    save('Completed tasks cleared.');
     get('.add-task').focus();
-    announce('Completed tasks cleared.');
   });
   for (const value of ['board', 'list']) {
     DOMinate('#' + value + '-view').on('click', () => { setLayout(value); save(); });
@@ -151,8 +143,7 @@ DOMinate(() => {
     const sticker = choices[Math.floor(Math.random() * choices.length)];
     tasks.unshift(createTask({ ...sticker, notes: '', category: 'Creative' }));
     render();
-    save();
-    announce('GIF added to To do.');
+    save('GIF added to To do.');
   });
   DOMinate('#lanes').on('dragstart', event => {
     const card = event.target.closest('.note');
@@ -183,6 +174,18 @@ DOMinate(() => {
   const today = new Date();
   get('#today').dateTime = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
   get('#today').textContent = today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  try {
+    const stored = localStorage.getItem(storageKey);
+    if (stored === null) {
+      save();
+    } else {
+      const saved = JSON.parse(stored);
+      if (Array.isArray(saved?.tasks)) {
+        tasks = saved.tasks;
+        layout = saved.layout === 'list' ? 'list' : 'board';
+      }
+    }
+  } catch { /* The board also works when browser storage is unavailable. */ }
   setLayout(layout);
   render();
 });
