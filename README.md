@@ -12,6 +12,8 @@ DOMinate is a JavaScript DOM interaction library inspired by jQuery.  Using DOMi
 
 [DOMinate](https://idannyou.github.io/DOMinate)
 
+**Add GIF** adds a random animated sticker to the board. The stickers are bundled with the demo and come from [Microsoft Fluent Emoji Animated](https://github.com/microsoft/fluentui-emoji-animated) under the [MIT license](images/fluent-emoji/LICENSE).
+
 ![alt text](https://github.com/idannyou/DOMinate/blob/master/Example.gif "Example")
 
 ## Getting Started

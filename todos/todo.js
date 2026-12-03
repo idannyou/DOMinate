@@ -2,6 +2,11 @@ const Post = require('./post.js');
 const TaskMap = require('./map.js');
 
 const storageKey = 'dominate.task-board.v1';
+const stickers = [
+  { title: 'Coffee break', gif: './images/fluent-emoji/coffee.gif', gifAlt: 'A steaming cup of coffee' },
+  { title: 'Celebrate a win', gif: './images/fluent-emoji/confetti.gif', gifAlt: 'A party popper spraying confetti' },
+  { title: 'Ready for liftoff', gif: './images/fluent-emoji/rocket.gif', gifAlt: 'A rocket taking off' }
+];
 const starterTasks = [
   { id: 'plan', title: 'Plan the week', notes: 'Pick three priorities for the days ahead.', category: 'Work', done: false },
   { id: 'market', title: 'Visit the farmers market', notes: 'Fresh flowers, coffee beans, and something seasonal.', category: 'Personal', done: false },
@@ -141,22 +146,10 @@ DOMinate(() => {
       announce('Location unavailable. Check your browser’s location permission.');
     }, { timeout: 10000 });
   });
-  DOMinate('#gif').on('click', async () => {
-    const button = get('#gif');
-    button.disabled = true;
-    let fields = { title: 'Stationery break', notes: '', category: 'Creative', gif: './images/stationery.gif', gifAlt: 'An illustrated pencil and stack of notes' };
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
-    try {
-      const response = await fetch('https://api.giphy.com/v1/gifs/random?api_key=dc6zaTOxFJmzC&rating=pg', { signal: controller.signal });
-      if (response.ok) {
-        const { data } = await response.json();
-        const url = data?.images?.original?.url || data?.image_original_url;
-        if (url) fields = { ...fields, title: data.title || 'GIF break', gif: url, gifAlt: data.title || 'Animated GIF' };
-      }
-    } catch { /* Use the bundled animated sticker when Giphy is unavailable. */ }
-    finally { clearTimeout(timeout); button.disabled = false; }
-    tasks.unshift(createTask(fields));
+  DOMinate('#gif').on('click', () => {
+    const choices = stickers.filter(sticker => sticker.gif !== tasks[0]?.gif);
+    const sticker = choices[Math.floor(Math.random() * choices.length)];
+    tasks.unshift(createTask({ ...sticker, notes: '', category: 'Creative' }));
     render();
     save();
     announce('GIF added to To do.');
