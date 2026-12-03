@@ -1,81 +1,36 @@
-const Map = require('./map.js');
-
 class Post {
-
-  constructor(pos){
-    this.map = null;
-    this.pos = pos;
-  }
-
-  addToDo(){
-    let eleLi = document.createElement('div');
-    DOMinate(eleLi).attr({id:'draggable', draggable: true});
-    DOMinate(eleLi).append(this.deleteButton());
-    DOMinate(eleLi).append(this.addInputButton());
-
-    if (this.pos){
-      DOMinate(eleLi).append(this.addMapButton());
+  constructor(task, actions) {
+    const card = document.querySelector('#note-template').content.firstElementChild.cloneNode(true);
+    this.element = card;
+    card.dataset.id = task.id;
+    card.dataset.category = task.category;
+    card.querySelector('.category').textContent = task.category;
+    card.querySelector('h3').textContent = task.title;
+    card.querySelector('.description').textContent = task.notes;
+    if (task.gif) {
+      const img = document.createElement('img');
+      img.src = task.gif;
+      img.alt = task.gifAlt || 'Animated sticker';
+      img.draggable = false;
+      img.addEventListener('error', () => { img.src = './images/stationery.gif'; }, { once: true });
+      card.querySelector('.note-foot').before(img);
     }
+    const edit = card.querySelector('.edit');
+    edit.setAttribute('aria-label', 'Edit ' + task.title);
+    DOMinate(edit).on('click', () => actions.edit(task));
 
-    DOMinate('#to-dos').append(eleLi);
-  }
-
-  addInputButton(){
-    let eleInput = document.createElement('textarea');
-    return eleInput;
-  }
-
-  addMapButton(){
-    let buttonEle = document.createElement('button');
-    DOMinate(buttonEle).addClass('post-map');
-    buttonEle.innerHTML = '&#8982;';
-    DOMinate(buttonEle).on('click', () => this.createMap());
-    return buttonEle;
-  }
-
-  deleteButton(){
-    let buttonEle = document.createElement('button');
-    DOMinate(buttonEle).addClass('delete');
-    buttonEle.innerHTML = 'X';
-    DOMinate(buttonEle).on('click', () => this.deleteToDo());
-    return buttonEle;
-  }
-
-  deleteToDo(){
-    DOMinate(event.target).parent().remove();
-  }
-
-  // Add Gif
-  getGif(){
-    DOMinate.ajax({
-      method: 'GET',
-      url: 'https://api.giphy.com/v1/gifs/random?q=to+do+list&api_key=dc6zaTOxFJmzC&rating=pg',
-      success: data => this.addGif(data)
-    });
-  }
-
-  addGif(data){
-    const div = document.createElement('div');
-    const img = document.createElement('img');
-    DOMinate(div).attr({id:'draggable', draggable: true});
-    DOMinate(img).attr({type:'image', draggable: false});
-    DOMinate(div).append(this.deleteButton());
-    const gif = JSON.parse(data).data;
-    img.src = gif.image_original_url;
-    DOMinate(div).append(img);
-    DOMinate('#to-dos').append(div);
-  }
-
-  //Add map
-  createMap(){
-    if (this.map){
-      this.map.createMap();
-    } else {
-      this.map = new Map(this.pos);
+    const toggle = card.querySelector('.toggle');
+    toggle.setAttribute('aria-label', (task.done ? 'Reopen ' : 'Complete ') + task.title);
+    toggle.title = task.done ? 'Move back to To do' : 'Mark as complete';
+    toggle.querySelector('.toggle-label').textContent = task.done ? 'Done' : 'Mark done';
+    toggle.querySelector('.check').textContent = task.done ? '✓' : '';
+    DOMinate(toggle).on('click', () => actions.move(task, !task.done));
+    if (task.pos) {
+      const map = card.querySelector('.post-map');
+      map.hidden = false;
+      map.setAttribute('aria-label', 'Location for ' + task.title);
+      DOMinate(map).on('click', () => actions.map(task));
     }
-
   }
-
 }
-
 module.exports = Post;

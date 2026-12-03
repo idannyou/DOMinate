@@ -41,337 +41,323 @@
 /******/ })
 /************************************************************************/
 /******/ ([
-/* 0 */
-/***/ function(module, exports, __webpack_require__) {
+function(module, exports, __webpack_require__) {
+const Post = __webpack_require__(1);
+const TaskMap = __webpack_require__(2);
 
-	const Post = __webpack_require__(1);
+const storageKey = 'dominate.task-board.v1';
+const starterTasks = [
+  { id: 'plan', title: 'Plan the week', notes: 'Pick three priorities for the days ahead.', category: 'Work', done: false },
+  { id: 'market', title: 'Visit the farmers market', notes: 'Fresh flowers, coffee beans, and something seasonal.', category: 'Personal', done: false },
+  { id: 'sketch', title: 'Sketch a few ideas', notes: 'Fill a page in the sketchbook.', category: 'Creative', done: false },
+  { id: 'desk', title: 'Tidy up the desk', notes: 'Make a little room for the next project.', category: 'Personal', done: true },
+  { id: 'brief', title: 'Send the project brief', notes: 'Share the first draft with the team.', category: 'Work', done: true }
+];
 
-	DOMinate(() => {
-	  setPosition();
-	  // add Post
-	  DOMinate('.add-to-do').on('click', () => createPost());
-	  DOMinate('.finish-all').on('click', () => clearAllToDo());
-	  // Add gifs
-	  DOMinate('.add-gif').on('click', () => createGif());
-	  // Drag options
-	  document.addEventListener('drag', () => {});
-	  document.addEventListener('dragstart', (event) => handleDrag(event));
-	  document.addEventListener("dragover",  (event) => {
-	    event.preventDefault();
-	  });
-	  document.addEventListener('drop', (event) => handleDrop(event));
-	});
+DOMinate(() => {
+  const get = selector => document.querySelector(selector);
+  let tasks = starterTasks.slice();
+  let layout = 'board';
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (saved && Array.isArray(saved.tasks)) {
+      tasks = saved.tasks;
+      layout = saved.layout === 'list' ? 'list' : 'board';
+    }
+  } catch { /* The board also works when browser storage is unavailable. */ }
 
-	let currPos;
+  let location;
+  let editing;
+  let dragged;
+  let timer;
+  const editor = get('#editor');
+  const map = new TaskMap(get('#map-dialog'));
+  function announce(message) {
+    get('#message').textContent = message;
+    clearTimeout(timer);
+    timer = setTimeout(() => { get('#message').textContent = ''; }, 4000);
+  }
+  function save() {
+    try { localStorage.setItem(storageKey, JSON.stringify({ tasks, layout })); }
+    catch { announce('Browser storage is unavailable. Changes will last for this session.'); }
+  }
+  function edit(task) {
+    editing = task;
+    get('#editor-title').textContent = task ? 'Edit task' : 'New task';
+    get('#task-title').value = task?.title || '';
+    get('#details').value = task?.notes || '';
+    get('#category').value = task?.category || 'Personal';
+    get('#delete-task').hidden = !task;
+    editor.showModal();
+    get('#task-title').focus();
+  }
+  function move(task, done) {
+    if (task.done === done) return;
+    task.done = done;
+    render();
+    save();
+    focusCard(task.id, '.toggle');
+    announce(done ? 'Task completed.' : 'Task moved to To do.');
+  }
+  function focusCard(id, control) {
+    const card = Array.from(document.querySelectorAll('.note')).find(note => note.dataset.id === id);
+    card?.querySelector(control)?.focus({ preventScroll: true });
+  }
+  function showMap(task) {
+    map.open(task, save).catch(() => { get('#map').textContent = 'The map could not load. Check your connection and try again.'; });
+  }
+  function render() {
+    get('#to-dos').replaceChildren();
+    get('#finish').replaceChildren();
+    let done = 0;
+    tasks.forEach(task => {
+      const note = new Post(task, { edit, move, map: showMap });
+      DOMinate(task.done ? '#finish' : '#to-dos').append(note.element);
+      if (task.done) done++;
+    });
+    get('#done-count').textContent = done;
+    get('#open-count').textContent = tasks.length - done;
+    get('#clear').disabled = done === 0;
+    get('#progress').max = tasks.length || 1;
+    get('#progress').value = done;
+    get('#summary').textContent = done + ' of ' + tasks.length + ' tasks complete';
+  }
+  function setLayout(value) {
+    layout = value;
+    get('#lanes').classList.toggle('list', layout === 'list');
+    get('#board-view').setAttribute('aria-pressed', layout === 'board');
+    get('#list-view').setAttribute('aria-pressed', layout === 'list');
+  }
+  function createTask(fields) {
+    return Object.assign({ id: globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2), pos: location, done: false }, fields);
+  }
+  DOMinate('.add-task').on('click', () => edit(null));
+  DOMinate('.close').on('click', event => event.currentTarget.closest('dialog').close());
+  DOMinate('#task-form').on('submit', event => {
+    event.preventDefault();
+    const title = get('#task-title');
+    if (!title.value.trim()) {
+      title.setCustomValidity('Enter a task name.');
+      title.reportValidity();
+      return;
+    }
+    const fields = { title: title.value.trim(), notes: get('#details').value.trim(), category: get('#category').value };
+    const task = editing || createTask(fields);
+    if (editing) Object.assign(task, fields);
+    else tasks.unshift(task);
+    editor.close();
+    render();
+    save();
+    focusCard(task.id, '.edit');
+  });
+  DOMinate('#task-title').on('input', event => event.target.setCustomValidity(''));
+  editor.addEventListener('close', () => get('#task-title').setCustomValidity(''));
+  DOMinate('#delete-task').on('click', () => {
+    tasks = tasks.filter(task => task !== editing);
+    editor.close();
+    render();
+    save();
+    get('.add-task').focus();
+    announce('Task deleted.');
+  });
+  DOMinate('#clear').on('click', () => {
+    tasks = tasks.filter(task => !task.done);
+    render();
+    save();
+    get('.add-task').focus();
+    announce('Completed tasks cleared.');
+  });
+  for (const value of ['board', 'list']) {
+    DOMinate('#' + value + '-view').on('click', () => { setLayout(value); save(); });
+  }
+  DOMinate('#location').on('click', () => {
+    const button = get('#location');
+    if (!navigator.geolocation) return announce('Location is unavailable in this browser.');
+    button.disabled = true;
+    button.querySelector('span').textContent = 'Locating…';
+    navigator.geolocation.getCurrentPosition(result => {
+      location = { lat: result.coords.latitude, lng: result.coords.longitude };
+      button.querySelector('span').textContent = 'Location enabled';
+      announce('New tasks will include this location.');
+    }, () => {
+      button.disabled = false;
+      button.querySelector('span').textContent = 'Enable location';
+      announce('Location unavailable. Check your browser’s location permission.');
+    }, { timeout: 10000 });
+  });
+  DOMinate('#gif').on('click', async () => {
+    const button = get('#gif');
+    button.disabled = true;
+    let fields = { title: 'Stationery break', notes: '', category: 'Creative', gif: './images/stationery.gif', gifAlt: 'An illustrated pencil and stack of notes' };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch('https://api.giphy.com/v1/gifs/random?api_key=dc6zaTOxFJmzC&rating=pg', { signal: controller.signal });
+      if (response.ok) {
+        const { data } = await response.json();
+        const url = data?.images?.original?.url || data?.image_original_url;
+        if (url) fields = { ...fields, title: data.title || 'GIF break', gif: url, gifAlt: data.title || 'Animated GIF' };
+      }
+    } catch { /* Use the bundled animated sticker when Giphy is unavailable. */ }
+    finally { clearTimeout(timeout); button.disabled = false; }
+    tasks.unshift(createTask(fields));
+    render();
+    save();
+    announce('GIF added to To do.');
+  });
+  DOMinate('#lanes').on('dragstart', event => {
+    const card = event.target.closest('.note');
+    if (!card) return;
+    dragged = tasks.find(task => task.id === card.dataset.id);
+    event.dataTransfer.setData('text/plain', card.dataset.id);
+    event.dataTransfer.effectAllowed = 'move';
+  });
+  DOMinate('.lane').on('dragover', event => {
+    if (!dragged) return;
+    event.preventDefault();
+    event.currentTarget.classList.add('over');
+  });
+  DOMinate('.lane').on('dragleave', event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.classList.remove('over');
+  });
+  function endDrag() {
+    dragged = null;
+    DOMinate('.lane').removeClass('over');
+  }
+  DOMinate('.lane').on('drop', event => {
+    if (!dragged) return;
+    event.preventDefault();
+    move(dragged, event.currentTarget.dataset.state === 'done');
+    endDrag();
+  });
+  DOMinate('#lanes').on('dragend', endDrag);
+  const today = new Date();
+  get('#today').dateTime = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
+  get('#today').textContent = today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  setLayout(layout);
+  render();
+});
+},
+function(module, exports, __webpack_require__) {
+class Post {
+  constructor(task, actions) {
+    const card = document.querySelector('#note-template').content.firstElementChild.cloneNode(true);
+    this.element = card;
+    card.dataset.id = task.id;
+    card.dataset.category = task.category;
+    card.querySelector('.category').textContent = task.category;
+    card.querySelector('h3').textContent = task.title;
+    card.querySelector('.description').textContent = task.notes;
+    if (task.gif) {
+      const img = document.createElement('img');
+      img.src = task.gif;
+      img.alt = task.gifAlt || 'Animated sticker';
+      img.draggable = false;
+      img.addEventListener('error', () => { img.src = './images/stationery.gif'; }, { once: true });
+      card.querySelector('.note-foot').before(img);
+    }
+    const edit = card.querySelector('.edit');
+    edit.setAttribute('aria-label', 'Edit ' + task.title);
+    DOMinate(edit).on('click', () => actions.edit(task));
 
-	const setPosition = function(){
-	  navigator.geolocation.getCurrentPosition((pos) => {
-	    currPos = {lat: pos.coords.latitude, lng: pos.coords.longitude};
-	    setGPSIndicator();
-	  });
-	};
+    const toggle = card.querySelector('.toggle');
+    toggle.setAttribute('aria-label', (task.done ? 'Reopen ' : 'Complete ') + task.title);
+    toggle.title = task.done ? 'Move back to To do' : 'Mark as complete';
+    toggle.querySelector('.toggle-label').textContent = task.done ? 'Done' : 'Mark done';
+    toggle.querySelector('.check').textContent = task.done ? '✓' : '';
+    DOMinate(toggle).on('click', () => actions.move(task, !task.done));
+    if (task.pos) {
+      const map = card.querySelector('.post-map');
+      map.hidden = false;
+      map.setAttribute('aria-label', 'Location for ' + task.title);
+      DOMinate(map).on('click', () => actions.map(task));
+    }
+  }
+}
+module.exports = Post;
+},
+function(module, exports, __webpack_require__) {
+let mapsReady;
+function loadMaps() {
+  if (window.google?.maps?.places) return Promise.resolve();
+  if (!mapsReady) {
+    mapsReady = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://maps.googleapis.com/maps/api/js?key=AIzaSyAPjYkDq0-iiCd6W5-qCw46J-r0EW39L1U&libraries=places';
+      script.onload = () => window.google?.maps?.places ? resolve() : reject(new Error('Maps unavailable'));
+      script.onerror = reject;
+      document.head.append(script);
+    }).catch(error => { mapsReady = null; throw error; });
+  }
+  return mapsReady;
+}
 
-	const setGPSIndicator = function(){
-	  DOMinate('.position').removeClass('red');
-	  DOMinate('.position').addClass('green');
-	  showPos();
-	};
+class TaskMap {
+  constructor(dialog) {
+    this.dialog = dialog;
+    this.container = dialog.querySelector('#map');
+    this.visit = 0;
+    this.cleanup = () => {};
+    dialog.addEventListener('close', () => {
+      this.visit++;
+      this.cleanup();
+      this.container.replaceChildren();
+    });
+  }
 
-	const showPos = function(){
-	  DOMinate('.no-show').html('Position Ready');
-	};
-
-	const createPost = function(){
-	  const post = new Post(currPos);
-	  post.addToDo();
-	};
-
-	const createGif = function(){
-	  const post = new Post();
-	  post.getGif();
-	};
-
-	const clearAllToDo = function(){
-	  DOMinate('#finish').empty();
-	};
-
-
-	// dragging
-
-	let dragged;
-
-	const handleDrag = function(event){
-	  dragged = event.target;
-	};
-
-	const handleDrop = function(event){
-	  event.preventDefault();
-	  if ( event.target.className == "dropzone" ) {
-	         dragged.parentNode.removeChild( dragged );
-	         event.target.appendChild( dragged );
-	  }
-	};
-
-	//
-
-
-/***/ },
-/* 1 */
-/***/ function(module, exports, __webpack_require__) {
-
-	const Map = __webpack_require__(2);
-
-	class Post {
-
-	  constructor(pos){
-	    this.map = null;
-	    this.pos = pos;
-	  }
-
-	  addToDo(){
-	    let eleLi = document.createElement('div');
-	    DOMinate(eleLi).attr({id:'draggable', draggable: true});
-	    DOMinate(eleLi).append(this.deleteButton());
-	    DOMinate(eleLi).append(this.addInputButton());
-
-	    if (this.pos){
-	      DOMinate(eleLi).append(this.addMapButton());
-	    }
-
-	    DOMinate('#to-dos').append(eleLi);
-	  }
-
-	  addInputButton(){
-	    let eleInput = document.createElement('textarea');
-	    return eleInput;
-	  }
-
-	  addMapButton(){
-	    let buttonEle = document.createElement('button');
-	    DOMinate(buttonEle).addClass('post-map');
-	    buttonEle.innerHTML = '&#8982;';
-	    DOMinate(buttonEle).on('click', () => this.createMap());
-	    return buttonEle;
-	  }
-
-	  deleteButton(){
-	    let buttonEle = document.createElement('button');
-	    DOMinate(buttonEle).addClass('delete');
-	    buttonEle.innerHTML = 'X';
-	    DOMinate(buttonEle).on('click', () => this.deleteToDo());
-	    return buttonEle;
-	  }
-
-	  deleteToDo(){
-	    DOMinate(event.target).parent().remove();
-	  }
-
-	  // Add Gif
-	  getGif(){
-	    DOMinate.ajax({
-	      method: 'GET',
-	      url: 'https://api.giphy.com/v1/gifs/random?q=to+do+list&api_key=dc6zaTOxFJmzC&rating=pg',
-	      success: data => this.addGif(data)
-	    });
-	  }
-
-	  addGif(data){
-	    const div = document.createElement('div');
-	    const img = document.createElement('img');
-	    DOMinate(div).attr({id:'draggable', draggable: true});
-	    DOMinate(img).attr({type:'image', draggable: false});
-	    DOMinate(div).append(this.deleteButton());
-	    const gif = JSON.parse(data).data;
-	    img.src = gif.image_original_url;
-	    DOMinate(div).append(img);
-	    DOMinate('#to-dos').append(div);
-	  }
-
-	  //Add map
-	  createMap(){
-	    if (this.map){
-	      this.map.createMap();
-	    } else {
-	      this.map = new Map(this.pos);
-	    }
-
-	  }
-
-	}
-
-	module.exports = Post;
-
-
-/***/ },
-/* 2 */
-/***/ function(module, exports) {
-
-	class Map {
-
-	  constructor(pos){
-	    this.map = null;
-	    this.currPos = pos;
-	    this.newPos = null;
-	    this.markers={};
-	    this.closeMap = this.closeMap.bind(this);
-	    this.createMap();
-	    this.setMarker('currPos', pos);
-	  }
-
-	  createMap(){
-	    this.deleteDiv();
-	    this.createDiv();
-	    let pos = (this.newPos)? this.newPos : this.currPos;
-	    const mapOptions = {
-	        center: pos,
-	        zoom: 13
-	      };
-	    const map = new google.maps.Map(document.getElementById('map'), mapOptions);
-	    this.map = map;
-	    this.setMarker('currPos', this.currPos);
-	    this.setMarker('newPos', this.newPos);
-	    this.createSearch();
-	    this.searchPlaces();
-	    this.changeMapZIndex(2000);
-	    this.createEventClick();
-	    this.addEventListener();
-	  }
-
-	  createDiv(){
-	    let div = document.createElement('div');
-	    DOMinate(div).attr({id: 'map', ref: 'map'});
-	    DOMinate('.main-container').append(div);
-	  }
-
-	  deleteDiv(){
-	    DOMinate('#map').remove();
-	  }
-
-	  addEventListener(){
-	      document.addEventListener('click', (event) => this.closeMap(event));
-	  }
-
-	  closeMap(event){
-	    if(!(event.target.classList[0]==="post-map" ||
-	          event.target.parentElement.parentElement.parentElement.classList[0]==="gm-style" ||
-	          event.target.id==="pac-input")){
-	      this.deleteDiv();
-	    }
-	  }
-
-	  changeMapZIndex(num){
-	    document.getElementById('map').style.zIndex=num;
-	  }
-
-	  deleteSearch(){
-	    DOMinate('.pac-container').remove();
-	  }
-
-	  createSearch(){
-	    this.deleteSearch();
-	    let inputEle = document.createElement('input');
-	    DOMinate(inputEle).attr({type:'text', id:'pac-input'});
-	    DOMinate('#map').append(inputEle);
-	  }
-
-	  createEventClick(){
-	    this.map.addListener('click', (event) => this.getCoord(event));
-	  }
-	  //
-	  getCoord(event){
-	    this.newPos = {lat: event.latLng.lat(), lng: event.latLng.lng()};
-	    this.setMarker('newPos', this.newPos);
-	  }
-	  //
-	  //
-	  setMarker(name, latLngObj){
-	    this.deleteMarker();
-	    var marker = new google.maps.Marker({
-	      position: latLngObj,
-	      map: this.map
-	    });
-	    this.markers[name]=marker;
-	  }
-
-	  deleteMarker(){
-	    if(!this.markers['newPos']){
-	      return null;
-	    }
-	    this.markers['newPos'].setMap(null);
-	    delete this.markers['newPos'];
-	  }
-
-
-	  // //
-	  // // // google search from google API webpage
-	  // //
-	  searchPlaces(){
-	    // Create the search box and link it to the UI element.
-	    var input = document.getElementById('pac-input');
-	    var searchBox = new google.maps.places.SearchBox(input);
-	    this.map.controls[google.maps.ControlPosition.TOP_LEFT].push(input);
-
-	    // Bias the SearchBox results towards current map's viewport.
-	    let map = this.map;
-	    map.addListener('bounds_changed', function() {
-	      searchBox.setBounds(map.getBounds());
-	    });
-
-	      var markers = [];
-	      // Listen for the event fired when the user selects a prediction and retrieve
-	      // more details for that place.
-	      searchBox.addListener('places_changed', function() {
-	        var places = searchBox.getPlaces();
-
-	        if (places.length === 0) {
-	          return;
-	        }
-
-	        // Clear out the old markers.
-	        markers.forEach(function(marker) {
-	          marker.setMap(null);
-	        });
-	        markers = [];
-
-	        // For each place, get the icon, name and location.
-	        var bounds = new google.maps.LatLngBounds();
-	        places.forEach(function(place) {
-	          if (!place.geometry) {
-	            console.log("Returned place contains no geometry");
-	            return;
-	          }
-	          var icon = {
-	            url: place.icon,
-	            size: new google.maps.Size(71, 71),
-	            origin: new google.maps.Point(0, 0),
-	            anchor: new google.maps.Point(17, 34),
-	            scaledSize: new google.maps.Size(25, 25)
-	          };
-
-	          // Create a marker for each place.
-	          markers.push(new google.maps.Marker({
-	            map: map,
-	            icon: icon,
-	            title: place.name,
-	            position: place.geometry.location
-	          }));
-
-	          if (place.geometry.viewport) {
-	            // Only geocodes have viewport.
-	            bounds.union(place.geometry.viewport);
-	          } else {
-	            bounds.extend(place.geometry.location);
-	          }
-	        });
-	        map.fitBounds(bounds);
-	      });
-	  }
-
-
-	}
-
-	module.exports = Map;
-
-
-/***/ }
-/******/ ]);
+  async open(task, save) {
+    const visit = ++this.visit;
+    this.container.textContent = 'Loading map…';
+    this.dialog.showModal();
+    await loadMaps();
+    if (visit !== this.visit) return;
+    this.container.replaceChildren();
+    const maps = window.google.maps;
+    const map = new maps.Map(this.container, { center: task.place || task.pos, zoom: 13, fullscreenControl: false });
+    const origin = new maps.Marker({ map, position: task.pos });
+    const marker = new maps.Marker({ map, position: task.place });
+    const select = latLng => {
+      marker.setPosition(latLng);
+      task.place = latLng.toJSON();
+      save();
+    };
+    const input = document.createElement('input');
+    input.id = 'pac-input';
+    input.placeholder = 'Search places';
+    input.setAttribute('aria-label', 'Search places');
+    map.controls[maps.ControlPosition.TOP_LEFT].push(input);
+    const previous = new Set(document.querySelectorAll('.pac-container'));
+    const search = new maps.places.SearchBox(input);
+    // Google appends suggestions to the body. Keep them inside the modal's focus boundary.
+    const moveSuggestions = () => {
+      document.querySelectorAll('body > .pac-container').forEach(node => {
+        if (!previous.has(node)) this.dialog.append(node);
+      });
+    };
+    const observer = new MutationObserver(moveSuggestions);
+    observer.observe(document.body, { childList: true });
+    moveSuggestions();
+    const listeners = [
+      map.addListener('click', event => select(event.latLng)),
+      map.addListener('bounds_changed', () => search.setBounds(map.getBounds())),
+      search.addListener('places_changed', () => {
+        const place = search.getPlaces()?.find(item => item.geometry?.location);
+        if (!place) return;
+        select(place.geometry.location);
+        if (place.geometry.viewport) map.fitBounds(place.geometry.viewport);
+        else map.panTo(place.geometry.location);
+      })
+    ];
+    this.cleanup = () => {
+      observer.disconnect();
+      listeners.forEach(listener => listener.remove());
+      origin.setMap(null);
+      marker.setMap(null);
+      this.dialog.querySelectorAll('.pac-container').forEach(node => node.remove());
+      this.cleanup = () => {};
+    };
+  }
+}
+module.exports = TaskMap;
+}
+]);
