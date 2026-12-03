@@ -20,7 +20,7 @@ const server = createServer(async (req,res) => {
     const name = pathname.slice(10) || 'index.html';
     assert(/^(index\.html|sw\.js|manifest\.webmanifest|(?:css|js|images)\/[\w./-]+)$/.test(name) && !name.includes('..'));
     let data = await readFile(path.join(root,name));
-    if (revision && name === 'sw.js') data = data.toString().replace("prefix + 'v1'","prefix + 'test-update'");
+    if (revision && name === 'sw.js') data = data.toString().replace(/prefix \+ 'v\d+'/, "prefix + 'test-update'");
     res.writeHead(200,{'Content-Type':mime[path.extname(name)] || 'application/octet-stream','Cache-Control':'no-store'}).end(data);
   } catch { res.writeHead(404).end(); }
 });
@@ -85,7 +85,7 @@ try {
   await page.evaluate(`localStorage.setItem('dominate.task-board.v1',JSON.stringify({layout:'board',tasks:[
     {id:'legacy',title:'Old note',notes:'Original notes',category:'Creative',done:true,gif:'./images/fluent-emoji/coffee.gif'}]}));`);
   await page.go(); await installHelpers(page);
-  const scenarios = ['migration','tasks','timezones','pictures','failures','backup','largeGallery'];
+  const scenarios = ['migration','tasks','templateReuse','timezones','pictures','timeline','failures','backup','largeGallery'];
   for (const name of scenarios) { await page.evaluate('checks.' + name + '()'); report(name); }
 
   const second = await tab(context);
@@ -127,9 +127,22 @@ try {
       await page.evaluate(`document.querySelector('nav [data-view=${view}]').click()`);
       await page.until(`document.querySelector('nav [aria-current]').dataset.view === '${view}'`);
       assert(await page.evaluate('document.documentElement.scrollWidth <= ' + width),view+' overflows at '+width);
+      if (view === 'Calendar') {
+        await page.evaluate("document.querySelector('#show-photos').click()");
+        await page.until("!!document.querySelector('#photo-timeline .thumb img')?.naturalWidth");
+        assert(await page.evaluate('document.documentElement.scrollWidth <= ' + width),'Photos overflow at '+width);
+        await page.evaluate("document.querySelector('#photo-timeline .thumb').click()");
+        await page.until("!!document.querySelector('.timeline-viewer .full-photo')?.naturalWidth");
+        assert(await page.evaluate(`(() => {
+          const dialog = document.querySelector('dialog');
+          const link = dialog.querySelector('.photo-caption button.secondary').getBoundingClientRect();
+          return dialog.clientWidth === ${width} && dialog.scrollWidth <= ${width} && link.bottom <= innerHeight && link.height >= 44;
+        })()`),'Viewer actions fit at '+width);
+        await page.evaluate("document.querySelector('#close').click(); document.querySelector('#show-calendar').click()");
+      }
     }
   }
-  report('Four screens at all six requested widths');
+  report('Four screens, photo timeline, and full-screen viewer at all six widths');
   await page.until('!!navigator.serviceWorker.controller');
   await page.evaluate('navigator.serviceWorker.ready.then(r => r.scope)').then(scope => assert.equal(scope, origin+'/DOMinate/'));
   const manifest = await page.send('Page.getAppManifest');
@@ -137,7 +150,8 @@ try {
   assert.deepEqual(manifest.errors,[]);
   assert.deepEqual(JSON.parse(manifest.data).icons.map(i=>i.sizes),['192x192','512x512']);
   report('Manifest, app icons, and installation scope');
-  const cache = await page.evaluate('caches.keys()'); assert(cache.some(k=>k.endsWith('-v1')));
+  const shellCache = (await page.evaluate('caches.keys()')).find(k=>k.startsWith('dominate-shell-/DOMinate/-'));
+  assert(shellCache);
   offline = true;
   await page.go('about:blank');
   await page.go(); await installHelpers(page);
@@ -148,7 +162,7 @@ try {
   revision = true;
   await page.go(origin + '/outside');
   await page.evaluate(`(async()=>{const r=await navigator.serviceWorker.getRegistration('/DOMinate/'); await r.update()})()`);
-  await page.until("caches.keys().then(k=>k.some(x=>x.endsWith('-test-update')) && !k.some(x=>x.endsWith('-v1')))");
+  await page.until(`caches.keys().then(k=>k.some(x=>x.endsWith('-test-update')) && !k.includes(${JSON.stringify(shellCache)}))`);
   await page.go(); await installHelpers(page);
   assert.deepEqual(await page.evaluate('checks.fingerprint()'),beforeUpdate);
   report('Service worker update replaces only the scoped shell cache');

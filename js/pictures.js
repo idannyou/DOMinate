@@ -3,32 +3,47 @@ import { taskById } from './model.js';
 import { addPicture, getPicture, removePicture, pictureSummary, recoverPicture } from './media-storage.js';
 import { $, el, button, group, modal, announce, complete, confirmAction, run } from './ui.js';
 
-export function showPicture(taskId, id, back) {
+export function openPicturePreview(id, title, alt, { onReady, onDispose } = {}) {
   let url;
-  const body = modal('Progress picture', () => { if (url) URL.revokeObjectURL(url); });
+  const body = modal(title, () => {
+    if (url) URL.revokeObjectURL(url);
+    onDispose?.();
+  });
   const photo = el('img', 'full-photo');
-  photo.alt = 'Progress picture';
+  photo.alt = alt;
+  photo.hidden = true;
   const message = el('p','subtle','Opening picture…');
+  body.append(message, photo);
+  run(async () => {
+    let record;
+    try { record = await getPicture(id); }
+    catch { if (message.isConnected) message.textContent = 'This photo could not be opened.'; return; }
+    if (!photo.isConnected) return;
+    if (!record) { message.textContent = 'This photo is no longer available.'; return; }
+    url = URL.createObjectURL(record.blob);
+    photo.src = url;
+    photo.hidden = false;
+    message.remove();
+    onReady?.(record, url);
+  });
+  return body;
+}
+export function showPicture(taskId, id, back) {
   const save = el('a','secondary save-picture','Save picture');
   save.hidden = true;
-  body.append(message, photo, group('form-actions', button('Remove picture', 'text-button danger', () => {
+  const body = openPicturePreview(id, 'Progress picture', 'Progress picture', { onReady(record, url) {
+    save.href = url;
+    save.download = 'DOMinate-' + id + (record.mimeType === 'image/jpeg' ? '.jpg' : '.webp');
+    save.hidden = false;
+  } });
+  body.append(group('form-actions', button('Remove picture', 'text-button danger', () => {
     confirmAction('Remove this picture?', 'This will remove the saved picture from this device.', 'Remove picture', async () => {
       const cleaned = await removePicture(taskId, id);
       back(); announce(cleaned ? 'Picture removed.' : 'Picture removed from task. File cleanup will retry next time.');
     }, back);
   }), save, button('Back to pictures','secondary',back)));
-  run(async () => {
-    const p = await getPicture(id);
-    if (!photo.isConnected) return;
-    if (!p) { message.textContent = 'This picture is missing. You can remove its link.'; return; }
-    url = URL.createObjectURL(p.blob);
-    photo.src = url;
-    save.href = url; save.download = 'DOMinate-' + id + (p.mimeType === 'image/jpeg' ? '.jpg' : '.webp');
-    save.hidden = false;
-    message.remove();
-  });
 }
-function thumbnailGrid(entries, open) {
+export function thumbnailGrid(entries, open, viewport = $('#dialog')) {
   const grid = el('div','gallery');
   const urls = [];
   let active = true;
@@ -48,7 +63,7 @@ function thumbnailGrid(entries, open) {
       observer.unobserve(item.target);
       run(() => load(item.target));
     }
-  }, { root: $('#dialog'), rootMargin: '80px' });
+  }, { root: viewport, rootMargin: '80px' });
   for (const entry of entries) {
     const b = button('', 'thumb', () => open(entry));
     b.dataset.id = entry.id;

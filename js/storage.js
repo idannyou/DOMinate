@@ -34,16 +34,22 @@ export function parse(raw) {
   try { return JSON.parse(raw); }
   catch { throw new Error('This file or saved planner could not be read. Your existing data is untouched.'); }
 }
+function validatedState(state) {
+  validate(state);
+  // Copies keep their template ID, but only applying a template creates a day record.
+  const taskPairs = new Set(state.tasks.filter(t => t.templateId).map(t => t.assignedDate + '/' + t.templateId));
+  state.applied = state.applied.filter(a => taskPairs.has(a.day + '/' + a.id));
+  return state;
+}
 export function readState() {
   const raw = localStorage.getItem(key);
-  if (raw !== null) return validate(parse(raw));
+  if (raw !== null) return validatedState(parse(raw));
   const legacy = localStorage.getItem(legacyKey);
   return legacy === null ? emptyState() : migrate(parse(legacy), dayInZone(deviceZone()));
 }
 // Call while holding the planner lock. A single setItem is the text commit point.
 export function saveState(state) {
-  validate(state);
-  localStorage.setItem(key, JSON.stringify(state));
+  localStorage.setItem(key, JSON.stringify(validatedState(state)));
   window.dispatchEvent(new Event('plannerchange'));
 }
 export function initialize() {

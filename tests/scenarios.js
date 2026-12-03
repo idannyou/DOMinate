@@ -93,6 +93,29 @@ window.checks = {
     E.manageTemplate(read().templates.at(-1).id); find('Delete template',$('#dialog')).click(); find('Delete template',$('#dialog')).click();
     await until(()=>!read().templates.some(t=>t.name.endsWith('(copy)')),'Delete template');
   },
+  async templateReuse() {
+    const day = $('#hero-date').dateTime;
+    const saved = read();
+    saved.applied.push({ id:'morning', day });
+    localStorage.setItem(S.key, JSON.stringify(saved));
+    $('#use-template').click();
+    const choice = $('#dialog [aria-label="Apply Morning reset"]');
+    check(choice && !choice.disabled,'A previously cleared day allows template use');
+    choice.click();
+    await until(()=>!$('#dialog').open,'Apply template on a previously cleared day');
+
+    const morningTasks = () => read().tasks.filter(t=>t.templateId==='morning' && t.assignedDate===day);
+    const originals = morningTasks();
+    for (const task of originals.slice(1)) await P.removeTask(task.id);
+    await fails(()=>update(s=>M.applyTemplate(s,'morning',day)),'Remaining task prevents duplicate application');
+    await P.removeTask(originals[0].id);
+    const quick = $('#quick-templates [aria-label="Apply Morning reset"]');
+    check(quick && !quick.disabled,'Deleting the last task enables its quick template');
+    quick.click();
+    await until(()=>morningTasks().length===originals.length,'Recreate the full template on the same day');
+    check(morningTasks().every(t=>originals.every(old=>old.id!==t.id)),'Reapplied tasks have fresh IDs');
+    await fails(()=>update(s=>M.applyTemplate(s,'75-hard',day)),'Other templates on that date keep duplicate protection');
+  },
   async timezones() {
     const assigned=read().tasks.map(t=>t.assignedDate);
     eq(T.dayInZone('America/New_York','2026-12-03T21:00:00Z'),'2026-12-03','New York day');
@@ -155,6 +178,51 @@ window.checks = {
     await fails(()=>P.addPicture(id,new File(['broken'],'broken.heic',{type:'image/heic'})),'Unreadable HEIC');
     await fails(()=>P.addPicture(id,new File(['x'],'file.txt',{type:'text/plain'})),'Unsupported file');
   },
+  async timeline() {
+    const source = task();
+    const original = await P.getPicture(source.attachmentIds[0]);
+    const earlier = M.makeTask(M.instruction('Morning walk'),'2027-01-01');
+    // A late upload belongs under the older task even across a zone boundary.
+    const late = {...original, id:M.uid(), taskId:earlier.id, createdAt:'2028-06-01T22:05:00Z'};
+    await P.insertPicture(late);
+    earlier.attachmentIds.push(late.id, 'missing-timeline-picture');
+    const newer = {...original, id:M.uid(), createdAt:'2029-08-20T09:00:00Z'};
+    await P.insertPicture(newer);
+    const orphan = {...original,id:M.uid()};
+    await P.insertPicture(orphan);
+    await update(s => { s.tasks.push(earlier); M.taskById(s,source.id).attachmentIds.push(newer.id); });
+    $('nav [data-view=Calendar]').click();
+    await until(()=>!$('#calendar-switch').hidden,'Calendar view switch');
+    $('#show-photos').click();
+    await until(()=>$('#photo-timeline .thumb img')?.naturalWidth,'Timeline thumbnails');
+    const tiles=[...document.querySelectorAll('#photo-timeline .thumb')];
+    eq(tiles.map(b=>b.dataset.id),[newer.id,original.id,late.id],'Assigned day grouping, added time ordering, valid links only');
+    eq([...document.querySelectorAll('.photo-day time')].map(t=>t.dateTime),[source.assignedDate,earlier.assignedDate],'Assigned day headers');
+    tiles[0].focus(); tiles[0].click();
+    await until(()=>$('#dialog .full-photo')?.naturalWidth,'Full timeline picture');
+    check($('#dialog-title').textContent===source.title && $('#dialog [aria-label="Previous photo"]').disabled,'First picture details');
+    $('#dialog [aria-label="Next photo"]').click();
+    $('#dialog [aria-label="Previous photo"]').click();
+    const image = $('#dialog .full-photo');
+    const touch = x => new Touch({identifier:1, target:image, clientX:x, clientY:80});
+    image.dispatchEvent(new TouchEvent('touchstart',{touches:[touch(200)]}));
+    image.dispatchEvent(new TouchEvent('touchend',{changedTouches:[touch(80)]}));
+    eq($('#dialog').dataset.photoId,original.id,'Horizontal swipe advances one photo');
+    $('#dialog').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    await until(()=>$('#dialog').dataset.photoId===late.id,'Viewer navigation across days');
+    check($('#dialog .photo-added').textContent.includes('June 2, 2028 at 2:05 AM') && $('#dialog-title').textContent===earlier.title,'Dubai addition time and task title');
+    $('#dialog .photo-caption .secondary').click();
+    await until(()=>!$('#dialog').open && !$('#daily').hidden && $('#hero-date').dateTime===earlier.assignedDate,'Jump to assigned checklist');
+    check($('#tasks').innerText.includes(earlier.title) && document.activeElement===$('#list-title'),'Checklist visible and focused');
+    await P.removeTask(earlier.id);
+    await P.removePicture(source.id,newer.id);
+    await P.erasePicture(orphan.id);
+    $('#show-photos').click();
+    await until(()=>document.querySelectorAll('#photo-timeline .thumb').length===1,'Deleted pictures disappear');
+    $('#show-calendar').click();
+    $('nav [data-view=Today]').click();
+    await until(()=>read().prefs.view==='Today','Return from photo timeline');
+  },
   async failures() {
     const id=task().id, f=await imageFile(), initial=await fingerprint();
     const reset=failText();
@@ -214,7 +282,18 @@ window.checks = {
     G.taskPictures(fake.id,true);
     await until(()=>!!$('#dialog .thumb img'),'Task gallery loaded');
     check(document.querySelectorAll('#dialog .thumb img').length < 60,'Offscreen thumbnails deferred');
-    U.closeModal(); await P.removeTask(fake.id);
+    U.closeModal();
+    $('nav [data-view=Calendar]').click();
+    await until(()=>!$('#calendar-switch').hidden,'Open big timeline');
+    $('#show-photos').click();
+    await until(()=>document.querySelectorAll('#photo-timeline .thumb').length===24,'Bounded timeline');
+    const first=$('#photo-timeline .thumb').dataset.id;
+    find('Older photos',$('#photo-timeline')).click();
+    check($('#photo-timeline .thumb').dataset.id!==first && document.activeElement===$('#photo-timeline .thumb'),'Older timeline page');
+    find('Newer photos',$('#photo-timeline')).click();
+    eq($('#photo-timeline .thumb').dataset.id,first,'Return to newest page');
+    $('#show-calendar').click();
+    await P.removeTask(fake.id);
     eq((await P.pictureKeys()).length,1,'Bulk cleanup');
   },
   async concurrent(title) { for (let i=0;i<8;i++) await update(s=>s.tasks.push(M.makeTask(M.instruction(title+i),future))); },
@@ -229,6 +308,14 @@ window.checks = {
     await P.addPicture(read().tasks.at(-1).id,await imageFile());
     check(await B.inspectBackup(await B.exportBackup()),'Offline backup with pictures');
     check(T.zones().includes('Asia/Tokyo'),'Offline zone list');
+    $('nav [data-view=Calendar]').click();
+    await until(()=>!$('#calendar-switch').hidden,'Calendar offline');
+    $('#show-photos').click();
+    await until(()=>$('#photo-timeline .thumb img')?.naturalWidth,'Thumbnails offline');
+    $('#photo-timeline .thumb').click();
+    await until(()=>$('#dialog .full-photo')?.naturalWidth,'Full photo offline');
+    U.closeModal();
+    $('#show-calendar').click();
   },
   async noMedia() {
     await fails(()=>P.database(),'Unavailable IndexedDB');
@@ -236,5 +323,9 @@ window.checks = {
     await until(()=>document.body.innerText.includes('Text without pictures'),'Text still renders');
     $('nav [data-view=Settings]').click();
     await until(()=>document.body.innerText.includes('Picture storage is unavailable'),'Clear picture availability');
+    $('nav [data-view=Calendar]').click();
+    await until(()=>!$('#calendar-switch').hidden,'Calendar without picture storage');
+    $('#show-photos').click();
+    await until(()=>$('#photo-timeline').innerText.includes('Photos unavailable'),'Photo timeline explains unavailable storage');
   }
 };

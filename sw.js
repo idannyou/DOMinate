@@ -1,10 +1,10 @@
 const prefix = 'dominate-shell-' + new URL(self.registration.scope).pathname + '-';
-const cacheName = prefix + 'v1';
+const cacheName = prefix + 'v2';
 const assets = [
   './', './index.html', './manifest.webmanifest', './css/to_do.css', './css/font-awesome/fonts/fontawesome-webfont.woff2',
   './images/favicon.ico', './images/board-stationery.webp', './images/icon-192.png', './images/icon-512.png', './images/apple-touch-icon.png',
   './images/fluent-emoji/coffee.gif', './images/fluent-emoji/confetti.gif', './images/fluent-emoji/rocket.gif', './images/stationery.gif',
-  ...['app','backup','calendar','editors','image-processing','media-storage','model','pictures','settings','storage','timezone','ui','zone-list'].map(name => './js/' + name + '.js')
+  ...['app','backup','calendar','editors','image-processing','media-storage','model','photo-timeline','pictures','settings','storage','timezone','ui','zone-list'].map(name => './js/' + name + '.js')
 ];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(path => new Request(path,{cache:'reload'})))));

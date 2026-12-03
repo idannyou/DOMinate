@@ -6,7 +6,8 @@ A local-first daily planner for routines, travel, and progress pictures. Each ca
 
 - **Today** has a week selector, task editor, completion count, and quick templates. A fresh planner opens with an empty day. The bundled 75 Hard and Morning reset templates are applied only when selected.
 - **Calendar** shows assigned work and actual activity. Select a day to see its checklist and activity below the grid. Tap the month heading to jump directly to a date. A task assigned to Monday and completed on Tuesday contributes to Monday’s checklist progress and Tuesday’s activity.
-- **Templates** lets you create, rename, edit, reorder, duplicate, and delete reusable checklists. Each application appends independent tasks. A record of the template and date prevents an accidental second application, even after editing the template. Individual tasks and entire days can also be copied to another date.
+  Choose **Photos** to browse pictures by their task’s assigned date, newest day first. Tap a thumbnail to see it full screen. Swipe or use the arrows to browse, or open the checklist for that day. The added time uses your selected time zone.
+- **Templates** lets you create, rename, edit, reorder, duplicate, and delete reusable checklists. Each application appends independent tasks. After applying a template, you can use it again on that date once you delete all of its tasks for the day. Individual tasks and entire days can also be copied to another date.
 - **Settings** has time zones, list and board layouts, picture review, storage estimates, optional storage protection, and backups. The header clock also opens the searchable zone picker. Select **Use device time** to follow the device again.
 
 Use a task’s **•••** button to start, edit, copy, delete, or inspect its history. Completion takes one tap, including for an unstarted task. Reopening clears its current start and completion times and keeps earlier events.
@@ -32,7 +33,7 @@ Use HTTPS or localhost. Opening the HTML as a filesystem URL bypasses the origin
 | `js/model.js`, `js/editors.js` | Task transitions, independent copies, templates, editors, validation, and legacy migration |
 | `js/timezone.js`, `js/zone-list.js` | IANA zone detection, city search, calendar arithmetic, selected-zone date and time formatting |
 | `js/storage.js` | Versioned structured data, JSON parsing, serialized writes, cross-tab coordination, and storage errors |
-| `js/media-storage.js`, `js/image-processing.js`, `js/pictures.js` | Image processing, binary storage, reference updates, thumbnail galleries, and recovery |
+| `js/media-storage.js`, `js/image-processing.js`, `js/pictures.js`, `js/photo-timeline.js` | Image processing, binary storage, reference updates, thumbnail galleries, and recovery |
 | `js/backup.js`, `js/settings.js` | Backup inspection, staged restoration, storage estimates, picture management, and preferences |
 | `manifest.webmanifest`, `sw.js` | Install metadata, scoped static asset cache, offline navigation, and a write coordinator for browsers without Web Locks |
 

@@ -21,9 +21,14 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero"><div><div class="date"><span></span><time id="hero-date"></time></div><h1 id="heading">My daily <em>planner</em><b>.</b></h1></div>
       <img class="hero-art" src="./images/board-stationery.webp" alt="" width="743" height="500"></section>
+    <div id="calendar-switch" role="group" aria-label="Calendar view" hidden>
+      <button id="show-calendar" type="button" aria-pressed="true" aria-controls="date-panel daily"><span class="icon" aria-hidden="true">&#xf073;</span>Calendar</button>
+      <button id="show-photos" type="button" aria-pressed="false" aria-controls="photo-timeline"><span class="icon" aria-hidden="true">&#xf03e;</span>Photos</button>
+    </div>
+    <section id="photo-timeline" aria-label="Photo timeline" hidden></section>
     <section id="date-panel" aria-label="Choose a date"></section>
     <div class="workspace" id="daily">
-      <section class="checklist" aria-labelledby="list-title"><div class="section-head"><h2 id="list-title">Daily checklist</h2>
+      <section class="checklist" aria-labelledby="list-title"><div class="section-head"><h2 id="list-title" tabindex="-1">Daily checklist</h2>
         <div class="actions"><button type="button" id="use-template" class="secondary"><span class="icon" aria-hidden="true">&#xf0c5;</span>Use template</button>
         <button type="button" id="add-task" class="primary"><span aria-hidden="true">＋</span>Add task</button></div></div>
         <div id="tasks"></div><div id="list-tools"></div>

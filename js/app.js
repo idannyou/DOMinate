@@ -7,9 +7,18 @@ import { editTask, taskMenu, copyDialog, editTemplate, manageTemplate, pickTempl
 import { taskPictures } from './pictures.js';
 import { selectZone, renderSettings, download, importControl } from './settings.js';
 import { calendarData, renderDates, renderActivity } from './calendar.js';
+import { createPhotoTimeline } from './photo-timeline.js';
 
 let state, today, selected, month, zone, mediaAvailable = false, following = true;
 let days;
+let showPhotos = false;
+const timeline = createPhotoTimeline($('#photo-timeline'), day => {
+  showPhotos = false;
+  selectDay(day);
+  const heading = $('#list-title');
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({block:'start'});
+});
 const firstOf = day => day.slice(0,7) + '-01';
 function selectDay(day) {
   selected = day; month = firstOf(day); following = day === today;
@@ -110,16 +119,23 @@ function renderTemplates() {
 }
 function render() {
   const view = state.prefs.view;
-  const daily = view === 'Today' || view === 'Calendar';
+  const photos = view === 'Calendar' && showPhotos;
+  const daily = view === 'Today' || (view === 'Calendar' && !photos);
   for (const b of $('#navigation').children) {
     if (b.dataset.view === view) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
   }
   $('#hero-date').textContent = dateLabel(daily ? selected : today);
   $('#hero-date').dateTime = daily ? selected : today;
-  const title = view === 'Today' ? ['My daily ','planner'] : view === 'Calendar' ? ['My ','calendar'] : view === 'Templates' ? ['My ','templates'] : ['Planner ','settings'];
+  const title = photos ? ['My ','photos'] : view === 'Today' ? ['My daily ','planner'] : view === 'Calendar' ? ['My ','calendar'] : view === 'Templates' ? ['My ','templates'] : ['Planner ','settings'];
   $('#heading').replaceChildren(title[0],el('em','',title[1]),el('b','','.'));
   document.title = view + ' · DOMinate';
   $('#daily').hidden = !daily; $('#date-panel').hidden = !daily;
+  $('#calendar-switch').hidden = view !== 'Calendar';
+  $('#show-calendar').setAttribute('aria-pressed', !photos);
+  $('#show-photos').setAttribute('aria-pressed', photos);
+  $('#photo-timeline').hidden = !photos;
+  if (photos) timeline.show(state.tasks, zone, mediaAvailable);
+  else timeline.hide();
   $('#templates-screen').hidden = view !== 'Templates'; $('#settings-screen').hidden = view !== 'Settings';
   if (daily) renderDaily();
   if (view === 'Templates') renderTemplates();
@@ -137,6 +153,8 @@ $('.brand').addEventListener('click',e => {
 $('#add-task').addEventListener('click',() => run(() => editTask(selected)));
 $('#use-template').addEventListener('click',() => run(() => pickTemplate(selected)));
 $('#zone-button').addEventListener('click',() => run(selectZone));
+$('#show-photos').addEventListener('click',() => { showPhotos = true; render(); });
+$('#show-calendar').addEventListener('click',() => { showPhotos = false; render(); });
 function publicRefresh() {
   const focused = document.activeElement;
   const label = focused?.getAttribute('aria-label');

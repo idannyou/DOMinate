@@ -42,22 +42,42 @@ export const getPicture = id => transaction('readonly', store => store.get(id));
 export const insertPicture = record => transaction('readwrite', store => store.add(record));
 export const erasePicture = id => transaction('readwrite', store => store.delete(id));
 export const pictureKeys = () => transaction('readonly', store => store.getAllKeys());
-export async function pictureSummary() {
-  let count = 0, bytes = 0;
-  const owners = new Map();
-  await transaction('readonly', store => {
+function eachPicture(visit) {
+  return transaction('readonly', store => {
     const cursor = store.openCursor();
     cursor.onsuccess = () => {
       const entry = cursor.result;
       if (!entry) return;
-      const p = entry.value;
-      count++;
-      bytes += p.blob.size + (p.thumbnail?.size || 0);
-      owners.set(p.id, p.taskId);
+      visit(entry.value);
       entry.continue();
     };
   });
+}
+export async function pictureSummary() {
+  let count = 0, bytes = 0;
+  const owners = new Map();
+  await eachPicture(p => {
+    count++;
+    bytes += p.blob.size + (p.thumbnail?.size || 0);
+    owners.set(p.id, p.taskId);
+  });
   return { count, bytes, owners };
+}
+export async function timelinePhotos(tasks) {
+  const linked = new Map();
+  for (const task of tasks) {
+    for (const id of task.attachmentIds) linked.set(id, task);
+  }
+  const photos = [];
+  if (!linked.size) return photos;
+  // Keep only display metadata. Full-size images are opened individually.
+  await eachPicture(record => {
+    const task = linked.get(record.id);
+    if (task && task.id === record.taskId) photos.push({
+      id: record.id, title: task.title, day: task.assignedDate, added: record.createdAt
+    });
+  });
+  return photos.sort((a, b) => b.day.localeCompare(a.day) || Date.parse(b.added) - Date.parse(a.added));
 }
 export async function addPicture(taskId, file) {
   const image = await processImage(file);
