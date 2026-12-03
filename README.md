@@ -1,131 +1,114 @@
 # DOMinate
 
-DOMinate is a JavaScript DOM interaction library inspired by jQuery.  Using DOMinate, users can:
-  * Select single or multiple DOM elements
-  * Traverse and manipulate DOM elements
-  * Build DOM elements
-  * Create `DOMNodeCollection` objects from `HTMLElement`s
-  * Queue functions until DOM is fully loaded
-  * Execute HTTP requests
+A local-first daily planner for routines, travel, and progress pictures. Each calendar date has its own checklist. Open **Today**, choose **Use template → 75 Hard**, and tap a checkbox to complete a task. The camera button opens that task’s pictures. Everything is saved in the current browser.
 
-## Live Demo
+## Using the planner
 
-[DOMinate](https://idannyou.github.io/DOMinate)
+- **Today** has a week selector, task editor, completion count, and quick templates. A fresh planner opens with an empty day. The bundled 75 Hard and Morning reset templates are applied only when selected.
+- **Calendar** shows assigned work and actual activity. Select a day to see its checklist and activity below the grid. Tap the month heading to jump directly to a date. A task assigned to Monday and completed on Tuesday contributes to Monday’s checklist progress and Tuesday’s activity.
+- **Templates** lets you create, rename, edit, reorder, duplicate, and delete reusable checklists. Each application appends independent tasks. A record of the template and date prevents an accidental second application, even after editing the template. Individual tasks and entire days can also be copied to another date.
+- **Settings** has time zones, list and board layouts, picture review, storage estimates, optional storage protection, and backups. The header clock also opens the searchable zone picker. Select **Use device time** to follow the device again.
 
-**Add GIF** adds a random animated sticker to the board. The stickers are bundled with the demo and come from [Microsoft Fluent Emoji Animated](https://github.com/microsoft/fluentui-emoji-animated) under the [MIT license](images/fluent-emoji/LICENSE).
+Use a task’s **•••** button to start, edit, copy, delete, or inspect its history. Completion takes one tap, including for an unstarted task. Reopening clears its current start and completion times and keeps earlier events.
 
-![alt text](https://github.com/idannyou/DOMinate/blob/master/Example.gif "Example")
+## Run and deploy
 
-## Getting Started
+Serve the repository root as static files. For local development, run the following in this directory and open `http://localhost:8000/`.
 
-The quickest way to get started with DOMinate is to download this library into your project and include the webpack output `DOMinate.js` in your source code.
-
-```html
-<head>
-  <script src="./lib/DOMinate.js"></script>
-  ...
-</head>
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-## API
+For GitHub Pages, choose **Settings → Pages → Deploy from a branch**, select the branch containing these files and **/(root)**, then save. The project URL is `https://idannyou.github.io/DOMinate/`. The application, manifest, icons, and worker all resolve relative to the project directory. Deploying requires no package installation, bundling, environment variables, or credentials. [GitHub Pages publishing instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
-[`DOMinate`](#l)  
+Use HTTPS or localhost. Opening the HTML as a filesystem URL bypasses the origin and service-worker environment the planner needs. After the first online load finishes caching, the app shell and all core workflows work offline. Use the browser’s install or Add to Home Screen action where available.
 
-[DOM Traversal](#dom-traversal)  
-  * [`children`](#children)  
-  * [`parent`](#parent)  
+## Architecture
 
-[DOM Manipulation](#dom-manipulation)  
-  * [`html`](#html)  
-  * [`empty`](#empty)  
-  * [`append`](#append)  
-  * [`remove`](#remove)  
-  * [`attr`](#attr)  
-  * [`addClass`](#addclass)  
-  * [`removeClass`](#removeclass)  
-  * [`toggleClass`](#toggleclass)  
+| Files | Responsibility |
+| --- | --- |
+| `index.html`, `css/to_do.css`, `js/ui.js` | Accessible controls, native dialogs and fallback, responsive layout, feedback, and shared DOM helpers |
+| `js/app.js`, `js/calendar.js` | Active screen, selected day, local clock, daily checklist, month and week grids, and calendar activity |
+| `js/model.js`, `js/editors.js` | Task transitions, independent copies, templates, editors, validation, and legacy migration |
+| `js/timezone.js`, `js/zone-list.js` | IANA zone detection, city search, calendar arithmetic, selected-zone date and time formatting |
+| `js/storage.js` | Versioned structured data, JSON parsing, serialized writes, cross-tab coordination, and storage errors |
+| `js/media-storage.js`, `js/image-processing.js`, `js/pictures.js` | Image processing, binary storage, reference updates, thumbnail galleries, and recovery |
+| `js/backup.js`, `js/settings.js` | Backup inspection, staged restoration, storage estimates, picture management, and preferences |
+| `manifest.webmanifest`, `sw.js` | Install metadata, scoped static asset cache, offline navigation, and a write coordinator for browsers without Web Locks |
 
-[Event Listeners](#event-listeners)  
-  * [`on`](#on)  
-  * [`off`](#off)  
+The active app uses native ES modules and DOM APIs. User-entered content is rendered as text. The original library, board illustration, local Font Awesome icons, and bundled stickers remain in the repository. The historical board and Maps scripts are outside the active page and offline cache. The original library API is documented separately. [DOMinate library reference](lib/README.md) · [Sticker license](images/fluent-emoji/LICENSE)
 
-[`DOMinate.ajax`](#lajax)  
+### Dates and history
 
-### DOMinate
+`assignedDate` is a civil date such as `2026-12-03`. Event times are UTC ISO strings. Formatting uses `Intl.DateTimeFormat` with the selected zone, including its daylight-saving rules. Date-only week and month navigation uses UTC calendar arithmetic. The app enumerates supported zones where possible, checks its bundled fallback list against the browser, and accepts valid IANA aliases entered directly.
 
-The DOMinate library utilizes the global variable of `DOMinate` as a wrapper for all of the methods in the DOMinate library. For example, `DOMinate("div")` returns a `DOMNodeCollection` object containing all "div" nodes on the DOM page.
+The current clock updates at minute boundaries, on returning to the page, and after a zone change. A screen following today follows the new local date. A deliberately selected historical or future checklist stays on its assigned date.
 
-`DOMinate` can also be used to create `DOMNodeCollection` objects from unwrapped `HTMLElement`s giving these elements access to DOMinate methods.  
+### Structured storage
 
-The third use of `DOMinate` takes in a string of HTML code, builds `HTMLElement`(s) from the code, and then wraps the `HTMLElement`(s) in a `DOMNodeCollection` object.
+The localStorage key `dominate.planner.v2` contains one validated JSON document.
 
-The final use of `DOMinate` is as tool to queue functions to run once the DOM is fully loaded.
+| Field | Contents |
+| --- | --- |
+| `version` | Structured schema version, currently 2 |
+| `tasks` | ID, title, notes, category, assigned date, status, source template ID, UTC timestamps, ordered history, attachment IDs, and any supported legacy sticker |
+| `templates` | ID, name, and an ordered array of task instructions with title, notes, and category |
+| `applied` | Template ID and day pairs used to prevent duplicate applications |
+| `prefs` | Selected view, layout, and IANA zone. A null zone follows the device |
+| `migrationDate` | Day used for undated legacy cards, or null for a fresh planner |
+| `cleanup` | Explicitly retired picture IDs awaiting physical removal |
 
-### DOM Traversal
+Task status is `todo`, `started`, or `completed`. History entries have an event type of `started`, `completed`, or `reopened` and an `at` time. Copies receive a new ID and creation time, empty history and attachments, and a fresh to-do state. The browser’s atomic `setItem` commits each validated structured update. Writers reread the latest state under a shared Web Lock. Other tabs refresh from storage events. Engines without Web Locks use the scoped service worker to serialize saves.
 
-`DOMNodeCollection` methods to navigate DOM elements
+### Pictures and recovery
 
-#### `children`
+IndexedDB database **dominate-media**, version **1**, contains an **attachments** object store keyed by `id`, with a nonunique `taskId` index. Each record includes the owner task ID, compressed Blob, thumbnail Blob, MIME type, width, height, compressed byte count, and UTC creation time.
 
-Returns a `DOMNodeCollection` object containing all of the children elements of every `HTMLElement` in the original `DOMNodeCollection`.  Note that this only includes the direct children.
+The library picker accepts multiple files. The separate camera input requests environment-facing capture when the platform supports it. The browser decodes orientation, then canvas scales the longest edge to at most 1600 pixels and flattens transparency onto white. Re-encoding strips source metadata, including GPS. The encoder prefers WebP at 0.85 quality, falls back to JPEG, and tries 0.74 quality above 300 KiB. Simple images can be smaller than 100 KiB and detailed images can exceed 300 KiB. Thumbnails use a 240-pixel longest edge. Unsupported HEIC and damaged files produce a visible error. Individual source files are limited to 48 MiB.
 
-#### `parent`
+Task and settings galleries display up to 24 pictures per page. They load thumbnails near the visible area, fetch the full Blob on selection, and release object URLs when the gallery or viewer closes.
 
-Returns a `DOMNodeCollection` object containing the parent elements of every `HTMLElement` in the original `DOMNodeCollection`.  
+- **Attach** waits for the IndexedDB transaction to complete before saving the reference. A failed reference write triggers a compensating delete. Each file in a multi-file selection commits separately.
+- **Remove** saves the reference removal and a cleanup entry together, then deletes the picture. Task deletion queues all its pictures the same way. Interrupted cleanup resumes on a later open.
+- **Recover** through Settings → Review pictures. Unlinked records are retained for review. Recovery rechecks ownership and cleanup state while holding the write lock. A missing original task can be recreated as a recovered-pictures task. Missing picture links can be removed explicitly.
+- **Blocked storage** leaves the text planner usable when IndexedDB is unavailable. Settings offers a clearly marked text-only backup in that case. If structured storage itself is unreadable, the recovery screen offers the original saved text and a backup restore.
 
-### DOM Manipulation
+### Backup and restoration
 
-`DOMNodeCollection` methods to view and/or change DOM elements
+**Export backup** creates a version-1 JSON file with a `DOMinate` format identifier, structured state, and picture records. Binary data is encoded into Base64 for the file only. The exporter processes pictures one at a time, includes recoverable unlinked pictures, and reports missing references before producing a full backup.
 
-#### `html`
+On import, the app verifies the version, schema, IDs, ownership, references, image signatures, decoded dimensions, and thumbnails before asking to replace the current planner. New pictures are staged under fresh IDs. A single localStorage write switches the planner to the restored references after all new pictures have committed. Retired files are then cleaned up. A failed staging or reference write keeps the old planner live. A sudden interruption can leave unlinked staged pictures available for review.
 
-Returns the `innerHTML` for the first element in the `DOMNodeCollection` if no argument is given.
+Backups contain readable personal data and pictures. Store the file privately. Transfer the file manually and restore it in the destination browser. The limit is 64 MiB per JSON backup. JSON import needs memory for the complete document, and restore needs temporary space for both picture collections. Large collections should be backed up before approaching the limit.
 
-If a string argument is given, the `innerHTML` of each `DOMNodeCollection` element is set to the string argument.
+### Migration
 
-#### `empty`
+On the first open with an existing `dominate.task-board.v1` board, DOMinate validates the legacy task array and saves the new state under its own key. It retains practical IDs, titles, notes, categories, completion states, the board/list preference, and supported bundled GIFs. Tasks without assigned dates use the device-zone date of migration, shown in Settings. Unknown creation and completion times stay null, and migration adds no invented history. The old localStorage key remains available. Historical location data stays in that original copy.
 
-Removes the innerHTML of each `DOMNodeCollection` element
+### Storage and browser limits
 
-#### `append`
+Data belongs to this browser profile and origin. Browser cleanup, private browsing, device storage pressure, or operating-system cleanup can remove it. Settings shows actual stored picture and thumbnail bytes and, where available, an origin-wide usage and capacity estimate. **Request storage protection** asks the browser for persistence. The browser decides whether to grant it. Storage estimates and protection are separate from a saved backup.
 
-Takes a single `HTMLElement`, `DOMNodeCollection`, or `string` argument and appends it to each `DOMNodeCollection` element.
+The application targets current iPhone Safari, Android Chrome, Samsung Internet, mobile Firefox, and desktop browsers with native ES modules, Intl, and localStorage. Picture functionality additionally needs IndexedDB and a supported image decoder. Camera capture, HEIC decoding, install controls, storage estimates, and persistence vary by platform. Browsers lacking both Web Locks and working service workers cannot coordinate safe writes.
 
-#### `remove`
+For a shell update, change the cache version in `sw.js` with the asset changes. Installation stages the complete new shell. The waiting worker activates after the old app’s tabs close, then removes obsolete DOMinate shell caches scoped to this deployment. This update path only touches Cache Storage.
 
-Remove each `DOMNodeCollection` element from the DOM.
+## Verification
 
-#### `attr`
+Run the native-browser acceptance suite with Node 22+ and a locally installed Chromium browser. On macOS it locates Google Chrome in Applications. Elsewhere it uses `chromium` or the executable specified by `CHROME_BIN`. The test runner starts a temporary loopback server and disposable profiles, drives browser APIs through the DevTools protocol, and removes its test profiles afterward. The runtime has no Node dependency.
 
-Takes either one (`attr(attribute)`), two (`attr(attribute, value)`), or an object (attr({key1: value1, key2: value2})) as arguments.  If given one argument, the method gets the value of the attribute given for the the first element in the `DOMNodeCollection`. If given two arguments, the method sets the attribute with the value for each `DOMNodeCollection` element. If given an object, the method sets the attribute(keys of the object) with the value (values of the object) for each 'DOMNodeCollection' element.
+```sh
+node tests/browser.mjs
+```
 
-#### `addClass`
+The following checks ran in desktop Chrome 159 using the `/DOMinate/` subdirectory.
 
-Adds a class, given as an argument, to each `DOMNodeCollection` element.
+| Acceptance scenarios | Checks performed |
+| --- | --- |
+| Tasks and templates, 1–9 | Legacy migration, template editor and reorder controls, two-tap application, optional start, one-tap completion, reopen history, fresh IDs on a second day, independent snapshots, day and individual copies, duplicate prevention, duplication, and deletion |
+| Time zones, 10–15 | Device default, Dubai city search, New York and Dubai date boundaries, spring and autumn DST, selected-zone midnight on page return, stable assigned dates, cross-day activity, preference on reload, and fallback zone enumeration |
+| Pictures and storage, 16–30 | Simulated multiple native file selections, camera input configuration, binary records, resize dimensions, synthetic EXIF rotation and metadata removal, previews and enlarged viewing, missing links, invalid files, failed writes in both stores, interrupted upload recovery, deferred deletion, unavailable IndexedDB, two-tab writes, and paged lazy rendering with 220 pictures |
+| Backup and restore, 31–35 | Full export and restore into a clean browser context, restored ownership, image hashes, and byte counts, corrupted JSON/images, incompatible versions, interrupted staging, and rollback on insufficient storage |
+| Mobile and offline, 36–42 | All four views at 320, 375, 390, 430, 768, and 1366 pixels, keyboard form submission and Escape, reduced-motion mode, manifest inspection, offline reload and edits, offline picture upload and export, and a worker version upgrade preserving both data stores |
 
-#### `removeClass`
-
-Removes a class, given as an argument, from each `DOMNodeCollection` element.
-
-#### `toggleClass`
-
-Toggles a class, given as an argument, for each `DOMNodeCollection` element.
-
-### Event Listeners
-
-#### `on`
-
-Adds event listener to each `DOMNodeCollection` element.  List of events are available [here](https://developer.mozilla.org/en-US/docs/Web/Events).
-
-#### `off`
-
-Removes event listener from each `DOMNodeCollection` element.
-
-### DOMinate.ajax
-
-Asynchronous HTTP Request.  Accepts a `Hash` object as an argument with any of the following attributes:
-  * method (default: "GET"): HTTP Request method or type
-  * url (default: window.location.href): URL for HTTP Request
-  * success: success callback
-  * error: error callback
-  * contentType (default: 'application/x-www-form-urlencoded; charset=UTF-8'): content type of HTTP Request
+Quota failures were injected at browser storage API boundaries. Phone file selections used generated images. Actual camera capture, EXIF orientation across phone camera models, platform HEIC support, real storage pressure, VoiceOver/TalkBack, virtual keyboards, and installation from iOS or Android system UI still require physical-device verification. The automated checks used a local replica of the Pages path. They do not constitute a live deployment test.

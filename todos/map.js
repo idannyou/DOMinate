@@ -4,7 +4,7 @@ function loadMaps() {
   if (!mapsReady) {
     mapsReady = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = 'https://maps.googleapis.com/maps/api/js?key=AIzaSyAPjYkDq0-iiCd6W5-qCw46J-r0EW39L1U&libraries=places';
+      script.src = 'https://maps.googleapis.com/maps/api/js?libraries=places';
       script.onload = () => window.google?.maps?.places ? resolve() : reject(new Error('Maps unavailable'));
       script.onerror = reject;
       document.head.append(script);

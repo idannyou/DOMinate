@@ -2,67 +2,45 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf9f5">
-  <title>My task board · DOMinate</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f9f8f3">
+  <title>Daily planner · DOMinate</title>
+  <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./images/favicon.ico">
-  <link rel="stylesheet" href="./css/font-awesome/css/font-awesome.min.css">
+  <link rel="apple-touch-icon" href="./images/apple-touch-icon.png">
   <link rel="stylesheet" href="./css/to_do.css">
-  <script defer src="./lib/DOMinate.js"></script>
-  <script defer src="./todos/compile.js"></script>
+  <script type="module" src="./js/app.js"></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to planner</a>
   <header class="masthead"><div class="wrap masthead-inner">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>DOMinate</div>
-    <button class="location" id="location"><i class="fa fa-location-arrow" aria-hidden="true"></i><span>Enable location</span></button>
+    <a class="brand" href="#today" aria-label="DOMinate, today"><span class="brand-mark" aria-hidden="true"></span>DOMinate</a>
+    <nav id="navigation" aria-label="Planner"></nav>
+    <button class="clock" id="zone-button" title="Change time zone"><span class="icon" aria-hidden="true">&#xf0ac;</span><span><strong id="clock-time">Local time</strong><small id="clock-city"></small></span></button>
   </div></header>
-  <main class="wrap">
-    <section class="hero" aria-labelledby="board-title">
-      <div><div class="date"><span></span><time id="today"></time></div>
-        <h1 id="board-title">My task <em>board</em><b>.</b></h1>
-        <div class="progress"><progress id="progress" max="5" value="2" aria-label="Task completion"></progress><span id="summary"></span></div>
-      </div>
-      <img class="hero-art" src="./images/board-stationery.webp" alt="" width="330" height="190">
-    </section>
-    <div class="toolbar">
-      <div class="views" role="group" aria-label="Task layout">
-        <button id="board-view" aria-pressed="true"><span class="board-icon" aria-hidden="true"></span>Board</button>
-        <button id="list-view" aria-pressed="false"><i class="fa fa-list-ul" aria-hidden="true"></i>List</button>
-      </div>
-      <div class="actions"><button id="gif" class="secondary"><span class="gif-icon">GIF</span>Add GIF</button><button class="primary add-task"><span aria-hidden="true">＋</span> New task</button></div>
-    </div>
-    <div class="lanes" id="lanes">
-      <section class="lane" data-state="open" aria-labelledby="open-heading">
-        <div class="lane-head"><span class="status-icon pending" aria-hidden="true"></span><h2 id="open-heading">To do</h2><span class="count" id="open-count">0</span></div>
-        <div class="notes" id="to-dos"></div>
-        <button class="add-note add-task"><span aria-hidden="true">＋</span> Add a task</button>
+  <main id="main" class="wrap" tabindex="-1">
+    <section class="hero"><div><div class="date"><span></span><time id="hero-date"></time></div><h1 id="heading">My daily <em>planner</em><b>.</b></h1></div>
+      <img class="hero-art" src="./images/board-stationery.webp" alt="" width="743" height="500"></section>
+    <section id="date-panel" aria-label="Choose a date"></section>
+    <div class="workspace" id="daily">
+      <section class="checklist" aria-labelledby="list-title"><div class="section-head"><h2 id="list-title">Daily checklist</h2>
+        <div class="actions"><button type="button" id="use-template" class="secondary"><span class="icon" aria-hidden="true">&#xf0c5;</span>Use template</button>
+        <button type="button" id="add-task" class="primary"><span aria-hidden="true">＋</span>Add task</button></div></div>
+        <div id="tasks"></div><div id="list-tools"></div>
+        <section id="activity" hidden></section>
       </section>
-      <section class="lane" data-state="done" aria-labelledby="done-heading">
-        <div class="lane-head"><span class="status-icon complete" aria-hidden="true">✓</span><h2 id="done-heading">Completed</h2><span class="count" id="done-count">0</span><button class="clear" id="clear">Clear all</button></div>
-        <div class="notes" id="finish"></div>
-        <p class="drop-hint"><i class="fa fa-hand-paper-o" aria-hidden="true"></i><span>Drop completed tasks here</span></p>
-      </section>
+      <aside><section class="progress-card" aria-labelledby="progress-title">
+        <div class="mini-heading"><span class="swatch"></span><h2 id="progress-title">Daily progress</h2></div>
+        <div class="progress-readout"><strong id="percentage">0%</strong><span id="fraction"></span></div>
+        <progress id="progress" aria-label="Daily completion" value="0" max="100"></progress>
+        <div id="status-counts"></div>
+      </section><section id="quick-templates" aria-label="Quick templates"></section></aside>
     </div>
+    <section id="templates-screen" hidden aria-label="Templates"></section>
+    <section id="settings-screen" hidden aria-label="Settings"></section>
   </main>
-  <footer class="wrap"><span>Built with <strong>DOMinate</strong></span><nav aria-label="Author links">
-    <a href="https://github.com/idannyou" aria-label="GitHub"><i class="fa fa-github" aria-hidden="true"></i></a>
-    <a href="https://www.linkedin.com/in/danny-ou-07b16221/" aria-label="LinkedIn"><i class="fa fa-linkedin" aria-hidden="true"></i></a>
-    <a href="mailto:idannyou@gmail.com" aria-label="Email Danny"><i class="fa fa-envelope-o" aria-hidden="true"></i></a>
-    <a href="https://dannyou.pro" aria-label="Danny Ou's portfolio"><i class="fa fa-globe" aria-hidden="true"></i></a>
-  </nav></footer>
-  <template id="note-template"><article class="note" draggable="true">
-    <div class="note-top"><span class="category"></span><button class="edit" title="Edit task"><i class="fa fa-pencil" aria-hidden="true"></i></button></div>
-    <h3></h3><p class="description"></p>
-    <div class="note-foot"><button class="toggle"><span class="check" aria-hidden="true"></span><span class="toggle-label"></span></button><button class="post-map" title="Task location" hidden><i class="fa fa-map-marker" aria-hidden="true"></i></button><span class="grip" aria-hidden="true"></span></div>
-  </article></template>
-  <dialog id="editor" aria-labelledby="editor-title"><form id="task-form">
-    <div class="dialog-head"><h2 id="editor-title">New task</h2><button type="button" class="close" aria-label="Close">×</button></div>
-    <label for="task-title">Task name</label><input id="task-title" required maxlength="160" placeholder="What needs doing?" autofocus>
-    <label for="details">Notes <small>(optional)</small></label><textarea id="details" rows="3" maxlength="2000"></textarea>
-    <label for="category">Category</label><select id="category"><option>Personal</option><option>Work</option><option>Creative</option></select>
-    <div class="dialog-actions"><button type="button" id="delete-task" class="clear">Delete task</button><button type="submit" class="primary">Save task</button></div>
-  </form></dialog>
-  <dialog id="map-dialog" aria-labelledby="map-title"><div class="dialog-head"><h2 id="map-title">Task location</h2><button class="close" aria-label="Close">×</button></div><div id="map"></div></dialog>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" class="icon-button" id="close" aria-label="Close dialog">×</button></div><div id="dialog-body"></div><p id="dialog-message" role="status"></p></dialog>
   <div id="message" role="status"></div>
+  <noscript>This planner needs JavaScript to save tasks on your device.</noscript>
 </body>
 </html>
