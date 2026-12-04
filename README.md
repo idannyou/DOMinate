@@ -38,6 +38,8 @@ For GitHub Pages, choose **Settings → Pages → Deploy from a branch**, select
 
 Use HTTPS or localhost. Opening the HTML as a filesystem URL bypasses the origin and service-worker environment the planner needs. After the first online load finishes caching, the planner shows **Ready to use offline**. From then on, opening the URL without a connection loads the app, and all core workflows work offline. Use the browser’s install or Add to Home Screen action where available.
 
+While the planner is online it looks for a newer copy when it opens, when you return to the page, when the connection comes back, and about every 30 minutes. A failed download keeps the current copy. Tasks, templates, pictures, and settings stay in this browser. Only the cached app files are replaced. An open planner reloads into the new copy once nothing would be interrupted: no save or upload in progress, no open dialog, no unsent text, and no pending Undo. A hidden planner reloads right away, then shows **Updated to the latest version**.
+
 ## Architecture
 
 | Files | Responsibility |
@@ -52,9 +54,11 @@ Use HTTPS or localhost. Opening the HTML as a filesystem URL bypasses the origin
 | `js/storage.js` | Versioned structured data, JSON parsing, serialized writes, cross-tab coordination, and storage errors |
 | `js/media-storage.js`, `js/image-processing.js`, `js/pictures.js`, `js/photo-timeline.js` | Image processing, binary storage, reference updates, thumbnail galleries, and recovery |
 | `js/backup.js`, `js/settings.js` | Backup inspection, staged restoration, storage estimates, picture management, and preferences |
-| `manifest.webmanifest`, `sw.js` | Install metadata, scoped static asset cache, offline navigation, and a write coordinator for browsers without Web Locks |
+| `manifest.webmanifest`, `sw.js` | Install metadata, scoped static asset cache, offline navigation, update checks, and a write coordinator for browsers without Web Locks |
+| `css/font-awesome/fonts/fontawesome-webfont.woff2` | Icon font. The page draws private-use characters; the Font Awesome stylesheet is not loaded |
+| `images/fluent-emoji/`, `images/stationery.gif` | Stickers kept only so tasks migrated from the old board can still show them |
 
-The active app uses native ES modules and DOM APIs. User-entered content is rendered as text. The original library, board illustration, local Font Awesome icons, and bundled stickers remain in the repository. The historical board and Maps scripts are outside the active page and offline cache. The original library API is documented separately. [DOMinate library reference](lib/README.md) · [Sticker license](images/fluent-emoji/LICENSE)
+The planner is a set of native ES modules and DOM APIs. User-entered content is rendered as text. Nothing in the page loads a DOM library, a board script, or a CSS framework. [Icon font license](css/font-awesome/LICENSE) · [Sticker license](images/fluent-emoji/LICENSE)
 
 ### Dates and history
 
