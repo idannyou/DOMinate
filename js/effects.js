@@ -69,7 +69,7 @@ export function confetti() {
   launch(0, innerHeight * 0.7, count / 2, 1.25, 0.9, -Math.PI / 3, 2200);
   launch(innerWidth, innerHeight * 0.7, count / 2, 1.25, 0.9, -Math.PI * 2 / 3, 2200);
 }
-export function stamp(text) {
+export function stamp(text, detail) {
   document.querySelector('.stamp-layer')?.remove();
   const holder = document.createElement('div');
   holder.className = 'stamp-layer';
@@ -77,6 +77,11 @@ export function stamp(text) {
   const mark = document.createElement('div');
   mark.className = 'stamp';
   mark.textContent = text;
+  if (detail) {
+    const line = document.createElement('small');
+    line.textContent = detail;
+    mark.append(line);
+  }
   holder.append(mark);
   document.body.append(holder);
   const finish = () => holder.remove();

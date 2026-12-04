@@ -1,13 +1,17 @@
 const prefix = 'dominate-shell-' + new URL(self.registration.scope).pathname + '-';
-const cacheName = prefix + 'v5';
+const cacheName = prefix + 'v7';
 const assets = [
   './', './index.html', './manifest.webmanifest', './css/to_do.css', './css/font-awesome/fonts/fontawesome-webfont.woff2',
   './images/favicon.ico', './images/daybreak.svg', './images/icon-192.png', './images/icon-512.png', './images/apple-touch-icon.png',
   './images/fluent-emoji/coffee.gif', './images/fluent-emoji/confetti.gif', './images/fluent-emoji/rocket.gif', './images/stationery.gif',
-  ...['app','backup','calendar','checklist','editors','effects','gestures','image-processing','media-storage','model','photo-timeline','pictures','settings','storage','task-actions','timezone','ui','zone-list'].map(name => './js/' + name + '.js')
+  ...['app','backup','calendar','challenges','checklist','editors','effects','gestures','image-processing','media-storage','model','photo-timeline','pictures','settings','storage','task-actions','timezone','ui','zone-list'].map(name => './js/' + name + '.js')
 ];
+// The whole new shell is cached before taking over, so a failed download keeps the old version.
+// Planner data lives in localStorage and IndexedDB, which updates never touch.
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(path => new Request(path,{cache:'reload'})))));
+  event.waitUntil(caches.open(cacheName)
+    .then(cache => cache.addAll(assets.map(path => new Request(path,{cache:'reload'}))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {

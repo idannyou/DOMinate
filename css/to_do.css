@@ -379,3 +379,69 @@ body.is-dragging { -webkit-user-select: none; user-select: none; cursor: grabbin
 .chip input:focus-visible + span { outline: 3px solid #126789; outline-offset: 2px; }
 .repeat-summary { margin: 2px 0 8px; font-size: .82rem; }
 select { appearance: auto; }
+.length-row { gap: 8px; }
+.length-row input { flex: 1; }
+.length-row select { width: auto; flex: none; }
+.part-of { color: var(--green); }
+.add-missing { flex: none; font-size: .78rem; font-weight: 650; color: var(--green); white-space: nowrap; }
+.stamp small { display: block; margin-top: .35em; font-size: .22em; letter-spacing: .14em; text-align: center; }
+
+/* Challenges */
+#challenges { display: grid; gap: 12px; min-width: 0; }
+.challenge-card { display: grid; gap: 12px; min-width: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); box-shadow: var(--shadow); transition: border-color .4s; }
+.challenge-card.is-perfect { border-color: #d9bf7f; }
+.challenge-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.challenge-name { font: 600 .72rem/1.25 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
+.challenge-day { margin-top: 3px; font: 500 2rem/1.05 var(--serif); letter-spacing: -.04em; white-space: nowrap; }
+.challenge-day span { font-size: 1.05rem; letter-spacing: 0; color: var(--muted); }
+.challenge-left { flex: none; font-size: .78rem; line-height: 1.4; color: var(--muted); text-align: right; }
+.challenge-meter { background: #e8eee4; }
+.challenge-barline { display: flex; justify-content: space-between; gap: 8px; margin-top: -6px; font-size: .76rem; color: var(--muted); }
+.challenge-notices { display: grid; gap: 8px; }
+.challenge-notices:empty { display: none; }
+.challenge-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; padding: 8px 8px 8px 12px; border: 1px solid #d5dece; border-radius: 10px; background: #f3f5ec; font-size: .84rem; }
+.challenge-note p { flex: 1 1 9em; }
+.challenge-note.missed { border-color: #e7c8b7; background: #fbf1eb; }
+.challenge-note .row { flex-wrap: wrap; gap: 6px; }
+.challenge-note :is(.primary, .secondary) { min-height: 40px; padding: 0 12px; font-size: .82rem; }
+.challenge-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.strip-day { display: grid; justify-items: center; gap: 4px; width: 100%; min-height: 54px; padding: 3px 0; border-radius: 9px; font-size: .7rem; color: var(--muted); }
+.strip-dot { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid #c9cfc2; border-radius: 50%; font-size: .68rem; color: #fff; transition: transform .25s var(--spring); }
+.strip-day:active .strip-dot { transform: scale(.88); }
+.strip-day.done .strip-dot { border-color: var(--green); background: var(--green); }
+.strip-day.today .strip-dot { border: 2.5px solid #c99a3e; }
+.strip-day.selected { background: #e8eee4; color: var(--green); }
+.strip-label { font-weight: 600; white-space: nowrap; }
+.strip-day.missed .strip-dot, .challenge-card .cell.missed { border-color: var(--red); background: linear-gradient(to top right, transparent calc(50% - 1px), var(--red) calc(50% - 1px), var(--red) calc(50% + 1px), transparent calc(50% + 1px)); }
+.challenge-toggle { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; font-size: .84rem; font-weight: 600; color: var(--green); }
+.challenge-toggle .icon { font-size: .68rem; transition: transform .25s var(--spring); }
+.challenge-toggle[aria-expanded=true] .icon { transform: rotate(180deg); }
+.challenge-detail { display: grid; gap: 12px; }
+.challenge-grid { display: grid; grid-template-columns: 2.2em repeat(var(--columns), minmax(0, 1fr)); gap: 4px; align-items: center; max-width: calc(2.2em + var(--columns) * 32px); }
+.grid-label, .grid-head { font: 500 .62rem/1 var(--mono); color: var(--muted); text-align: center; }
+.grid-label { text-align: left; white-space: nowrap; }
+.challenge-card .cell { aspect-ratio: 1; border: 1.5px solid #d9ded3; border-radius: 4px; }
+.challenge-card .cell.done { border-color: var(--green); background: var(--green); }
+.challenge-card .cell.today { border: 2px solid #c99a3e; }
+.challenge-card .cell.outside { visibility: hidden; }
+.challenge-card .cell.selected { outline: 2px solid #126789; outline-offset: 1px; }
+.challenge-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; font-size: .74rem; color: var(--muted); }
+.challenge-legend li { display: flex; align-items: center; gap: 5px; }
+.challenge-legend .cell { width: 11px; }
+.challenge-months { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: .74rem; color: var(--muted); }
+.challenge-months li { display: grid; grid-template-columns: 4.2em minmax(0, 1fr) 3em; align-items: center; gap: 8px; }
+.challenge-months .meter { height: 6px; background: #e8eee4; }
+.challenge-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; border-block: 1px solid var(--line); }
+.challenge-stats div { display: flex; flex-direction: column-reverse; align-items: center; padding: 8px 2px; }
+.challenge-stats div + div { border-left: 1px solid var(--line); }
+.challenge-stats dd { margin: 0; font: 500 1.35rem/1.1 var(--serif); }
+.challenge-stats dt { font-size: .7rem; color: var(--muted); text-align: center; }
+.challenge-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.challenge-photo { display: grid; gap: 5px; min-height: 0; padding: 0; font-size: .74rem; color: var(--muted); text-align: left; }
+.challenge-photo img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; background: #eef1e8; }
+.challenge-more { justify-self: center; }
+@media (max-width: 700px) {
+  #challenges { order: 0; width: 100%; }
+  .challenge-card { padding: 14px; }
+  .challenge-day { font-size: 1.75rem; }
+}

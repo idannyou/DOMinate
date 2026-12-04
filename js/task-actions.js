@@ -1,4 +1,5 @@
-import { taskById, changeStatus, dayComplete, rescheduleTask, reorderDay, shiftTask, requireValue, makeTask, instruction } from './model.js';
+import { taskById, changeStatus, dayComplete, rescheduleTask, reorderDay, shiftTask, requireValue, makeTask, instruction, taskDay, sessions, challengeProgress,
+  applyTemplate, restartChallenge, templateById } from './model.js';
 import { update, readState } from './storage.js';
 import { finishCleanup } from './media-storage.js';
 import { dateLabel } from './timezone.js';
@@ -11,26 +12,44 @@ const celebrated = () => {
 };
 export let lastCompletion = 0;
 export const celebrationsOn = () => readState().prefs.celebrations !== false;
-function celebrateDay(day) {
+// Days are stored as dates and finished challenges as "challenge:<template>:<start>".
+function firstTime(key) {
   const seen = celebrated();
-  if (seen.has(day)) return;
-  seen.add(day);
-  try { localStorage.setItem(celebratedKey, JSON.stringify([...seen].sort().slice(-120))); } catch {}
-  if (!celebrationsOn()) return;
+  if (seen.has(key)) return false;
+  seen.add(key);
+  const days = [...seen].filter(k => !k.startsWith('challenge:')).sort().slice(-120);
+  try { localStorage.setItem(celebratedKey, JSON.stringify([...days, ...[...seen].filter(k => k.startsWith('challenge:')).slice(-50)])); } catch {}
+  return true;
+}
+function celebrateDay(day) {
+  if (!firstTime(day) || !celebrationsOn()) return;
   confetti();
   stamp('DOMINATED');
   haptic([12, 40, 18]);
 }
+// Set when this completion finishes the last session of a challenge.
+function challengeFinale(s, t, wasDone) {
+  const template = t.templateId && s.templates.find(x => x.id === t.templateId);
+  const r = template?.repeat;
+  const day = taskDay(t);
+  if (!r?.challenge || wasDone || sessions(r).at(-1) !== day) return null;
+  const progress = challengeProgress(s, template, day);
+  if (!progress.marks.at(-1).done) return null;
+  return { key: 'challenge:' + template.id + ':' + r.start, name: template.name, done: progress.done, total: progress.total, unit: progress.unit };
+}
+const sessionDone = (s, t) => !!t.templateId && s.tasks.filter(x => x.templateId === t.templateId && taskDay(x) === taskDay(t)).every(x => x.status === 'completed');
 
 export async function setDone(id, done, origin) {
-  let snapshot, before, after, day, title;
+  let snapshot, before, after, day, title, finale;
   await update(s => {
     const t = taskById(s, id);
     day = t.assignedDate; title = t.title;
     before = dayComplete(s, day);
+    const wasDone = sessionDone(s, t);
     snapshot = { status: t.status, startedAt: t.startedAt, completedAt: t.completedAt, history: t.history.length };
     changeStatus(t, done ? 'completed' : 'todo');
     after = dayComplete(s, day);
+    finale = done ? challengeFinale(s, t, wasDone) : null;
   });
   if (done) {
     lastCompletion = Date.now();
@@ -38,13 +57,19 @@ export async function setDone(id, done, origin) {
     haptic();
   }
   const finished = done && !before && after;
-  announce(finished ? 'Every task done. Day dominated.' : done ? 'Task completed.' : 'Task reopened.', { label: 'Undo', run: () => update(s => {
+  const perfect = finale && finale.done === finale.total;
+  const message = finale ? finale.name + (perfect ? ' dominated: ' : ' finished: ') + finale.done + ' of ' + finale.total + (finale.unit === 'Day' ? ' days.' : ' sessions.')
+    : finished ? 'Every task done. Day dominated.' : done ? 'Task completed.' : 'Task reopened.';
+  announce(message, { label: 'Undo', run: () => update(s => {
     const t = s.tasks.find(x => x.id === id);
     if (!t || t.history.length !== snapshot.history + 1) return;
     t.status = snapshot.status; t.startedAt = snapshot.startedAt; t.completedAt = snapshot.completedAt;
     t.history.length = snapshot.history;
   }).then(() => announce((done ? 'Completion undone: ' : 'Reopen undone: ') + title + '.')) });
-  if (finished) celebrateDay(day);
+  if (perfect && firstTime(finale.key)) {
+    firstTime(day);
+    if (celebrationsOn()) { confetti(); stamp('DOMINATED', finale.name + ' · ' + finale.total + ' of ' + finale.total); haptic([12, 40, 18, 40, 24]); }
+  } else if (finished) celebrateDay(day);
 }
 
 // Picture files are only erased once the undo window has passed.
@@ -105,6 +130,26 @@ export async function moveTask(id, day) {
   } });
 }
 
+export async function addBack(templateId, day) {
+  const added = await update(s => applyTemplate(s, templateId, day));
+  announce('Added back ' + (added === 1 ? '1 task' : added + ' tasks') + '.');
+}
+export async function startOver(templateId, today) {
+  let before, start, unit;
+  await update(s => {
+    const r = templateById(s, templateId).repeat;
+    before = { start: r.start, end: r.end };
+    unit = r.days.length === 7 ? 'day' : 'session';
+    start = restartChallenge(s, templateId, today);
+  });
+  announce(start === today ? 'Started over. Today is ' + unit + ' 1.' : 'Started over. ' + (unit === 'day' ? 'Day' : 'Session') + ' 1 is ' + dateLabel(start, { weekday: 'long', month: 'short', day: 'numeric' }) + '.', { label: 'Undo', run: async () => {
+    await update(s => {
+      const r = s.templates.find(t => t.id === templateId)?.repeat;
+      if (r?.start === start) Object.assign(r, before);
+    });
+    announce('Start over undone.');
+  } });
+}
 export async function addTask(day, title) {
   await update(s => { s.tasks.push(makeTask(instruction(title), day)); });
   say('Added ' + title + '.');

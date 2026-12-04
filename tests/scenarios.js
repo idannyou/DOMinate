@@ -108,8 +108,12 @@ window.checks = {
     const morningTasks = () => read().tasks.filter(t=>t.templateId==='morning' && t.assignedDate===day);
     const originals = morningTasks();
     for (const task of originals.slice(1)) await P.removeTask(task.id);
-    await fails(()=>update(s=>M.applyTemplate(s,'morning',day)),'Remaining task prevents duplicate application');
-    await P.removeTask(originals[0].id);
+    await until(()=>$('#quick-templates [aria-label="Add 2 missing tasks from Morning reset"]'),'A partly deleted template offers its missing tasks');
+    await update(s=>M.applyTemplate(s,'morning',day));
+    eq(morningTasks().map(t=>t.title),originals.map(t=>t.title),'Only missing tasks return, in template order');
+    check(morningTasks()[0].id===originals[0].id,'The remaining task is kept, not duplicated');
+    await fails(()=>update(s=>M.applyTemplate(s,'morning',day)),'A complete template cannot be applied twice');
+    for (const task of morningTasks()) await P.removeTask(task.id);
     const quick = $('#quick-templates [aria-label="Apply Morning reset"]');
     check(quick && !quick.disabled,'Deleting the last task enables its quick template');
     quick.click();
@@ -387,12 +391,16 @@ window.checks = {
     for (const t of legacy.templates) delete t.repeat;
     check(M.validate(structuredClone(legacy)),'Saved data without the new optional fields stays valid');
     const combined = () => M.instruction('Complete two 45-minute workouts','Do at least one workout outdoors.');
-    const starters = { templates:[{ id:'75-hard', items:[combined(), M.instruction('Read')] }, { id:'mine', items:[combined()] }] };
-    M.upgradeStarters(M.upgradeStarters(starters));
+    const oldTask = { ...M.makeTask(M.instruction('read'),'2030-01-01','75-hard') };
+    const starters = { tasks:[oldTask], templates:[{ id:'75-hard', items:[combined(), M.instruction('Read')] }, { id:'mine', items:[combined()] }] };
+    M.upgrade(M.upgrade(starters));
     eq(starters.templates[0].items.map(i => i.title),['45-minute indoor workout','45-minute outdoor workout','Read'],'Bundled 75 Hard gets separate workouts once');
     eq(starters.templates[1].items.length,1,'Personal templates are untouched');
-    const edited = { templates:[{ id:'75-hard', items:[M.instruction('Complete two 45-minute workouts','My gym plan')] }] };
-    eq(M.upgradeStarters(edited).templates[0].items[0].notes,'My gym plan','Edited workout steps are kept');
+    eq(starters.templates[0].items.map(i => i.id),['75-hard:0','75-hard:1','75-hard:2'],'Template steps get stable IDs');
+    check(oldTask.templateItemId === '75-hard:2','Older template tasks are linked to their step by name');
+    const edited = { tasks:[], templates:[{ id:'75-hard', items:[M.instruction('Complete two 45-minute workouts','My gym plan')] }] };
+    eq(M.upgrade(edited).templates[0].items[0].notes,'My gym plan','Edited workout steps are kept');
+    check(read().templates.every(t => t.items.every(i => i.id)),'Saved planners get step IDs on read');
     const bad = structuredClone(legacy);
     bad.templates[0].repeat = { start:'2030-01-01', end:null, days:[] };
     await fails(() => M.validate(bad),'Empty schedule rejected');
@@ -578,6 +586,99 @@ window.checks = {
     } finally {
       window.Date = RealDate;
       for (const t of read().tasks.filter(t => t.assignedDate >= '2034-05-10' && t.assignedDate <= '2034-05-12')) await P.removeTask(t.id);
+      resume();
+    }
+  },
+  async challenges() {
+    const RealDate = Date, resume = () => window.dispatchEvent(new Event('pageshow'));
+    const ids = ['gen-10','gen-weeks','gen-short'];
+    let instant = '2035-06-04T08:00:00Z';
+    const card = id => $('#challenges .challenge-card[data-id="' + id + '"]');
+    const on = (id, day) => read().tasks.filter(t => t.templateId === id && t.assignedDate === day);
+    try {
+      window.Date = class extends RealDate {
+        constructor(...args){super(...(args.length ? args : [instant]));}
+        static now(){return RealDate.parse(instant);}
+      };
+      $('nav [data-view=Today]').click();
+      resume();
+      const today = T.dayInZone('Asia/Dubai');
+      const items = ['Walk','Stretch','Read'].map((title, i) => ({ ...M.instruction(title), id:'step-' + i }));
+      await update(s => {
+        s.templates.push({ id:'gen-10', name:'Ten day test', items, repeat:{ start:today, end:T.shiftDay(today,9), days:[0,1,2,3,4,5,6], challenge:true, restart:true } },
+          { id:'gen-weeks', name:'Run plan', items:[M.instruction('Run')], repeat:{ start:today, end:T.shiftDay(today,13), days:[1,3,5], challenge:true } });
+      });
+      await until(() => card('gen-10') && card('gen-10').textContent.includes('Day 1 of 10'),'Generic challenge card appears');
+      eq(on('gen-10',today).map(t => t.templateItemId),['step-0','step-1','step-2'],'Each task records the step it came from');
+      check(card('gen-10').querySelectorAll('.challenge-strip li').length === 7 && card('gen-10').querySelector('.challenge-toggle').textContent.includes('Show all 10 days'),'Strip shows the first week and the full overview is one tap away');
+      check($('#tasks').textContent.includes('Ten day test · Day 1 of 10'),'Tasks show the challenge they belong to');
+      const weeks = read().templates.find(t => t.id === 'gen-weeks');
+      eq([M.sessions(weeks.repeat).length, M.sessionUnit(weeks.repeat)],[6,'Session'],'Weekday challenges count sessions');
+      check(E.repeatSummary(weeks, today).startsWith('2-week challenge · Mon, Wed, Fri'),'Weekday challenge summary');
+
+      const [walk, stretch, readTask] = on('gen-10',today);
+      await TA.renameTask(walk.id,'Long walk');
+      await TA.deleteTask(stretch.id);
+      await until(() => card('gen-10').querySelector('.challenge-note.missing')?.textContent.includes('1 task missing'),'Missing task is noticed after a deletion');
+      check(!card('gen-10').textContent.includes('2 tasks missing'),'A renamed task still belongs to its step');
+      find('Add back',card('gen-10')).click();
+      await until(() => on('gen-10',today).length === 3,'Add back restores the task');
+      eq(on('gen-10',today).map(t => t.templateItemId),['step-0','step-1','step-2'],'Restored task returns to its place without duplicates');
+      await until(() => !card('gen-10').querySelector('.challenge-note.missing'),'Notice clears');
+      await fails(() => TA.addBack('gen-10',today),'Adding back a complete day is refused');
+      await P.removeTask(readTask.id);
+      E.pickTemplate(today);
+      const choice = $('#dialog [aria-label="Add 1 missing task from Ten day test"]');
+      check(choice && !choice.disabled,'Use template offers only the missing task');
+      choice.click();
+      await until(() => !$('#dialog').open && on('gen-10',today).length === 3,'Missing task added from the template dialog');
+      E.pickTemplate(today);
+      check($('#dialog [aria-label="Already added Ten day test"]').disabled,'A complete template is marked as added');
+      U.closeModal();
+
+      E.editTemplate('gen-10');
+      $('#dialog .template-item input').value = 'Brisk walk';
+      $('#dialog form').requestSubmit();
+      await until(() => read().templates.find(t => t.id === 'gen-10').items[0].title === 'Brisk walk','Edit template');
+      eq(read().templates.find(t => t.id === 'gen-10').items.map(i => i.id),['step-0','step-1','step-2'],'Editing a template keeps step IDs');
+      check(!M.missingItems(read(),read().templates.find(t => t.id === 'gen-10'),today).length,'Renamed steps are not treated as missing');
+
+      instant = '2035-06-05T08:00:00Z'; resume();
+      const next = T.shiftDay(today,1);
+      await until(() => on('gen-10',next).length === 3 && card('gen-10').textContent.includes('Day 2 of 10'),'Next day is generated');
+      await until(() => card('gen-10').querySelector('.challenge-note.missed')?.textContent.includes('Day 1 was missed'),'A missed day offers to start over');
+      find('Start over',card('gen-10')).click();
+      await until(() => read().templates.find(t => t.id === 'gen-10').repeat.start === next && card('gen-10').textContent.includes('Day 1 of 10'),'Start over makes today day 1');
+      eq(read().templates.find(t => t.id === 'gen-10').repeat.end,T.shiftDay(next,9),'Start over keeps the length');
+      check(!card('gen-10').querySelector('.challenge-note.missed'),'Restart notice clears');
+      $('#toast-action').click();
+      await until(() => read().templates.find(t => t.id === 'gen-10').repeat.start === today,'Start over can be undone');
+
+      card('gen-10').querySelector('.challenge-toggle').click();
+      await until(() => !card('gen-10').querySelector('.challenge-detail').hidden,'Overview opens');
+      const detail = card('gen-10').querySelector('.challenge-detail');
+      const cells = state => detail.querySelectorAll('.challenge-grid .cell.' + state).length;
+      eq([cells('missed'), cells('today'), cells('ahead')],[1,1,8],'Overview shows missed, today, and ahead');
+
+      const last = { ...M.instruction('Plank'), id:'plank' };
+      const done = day => { const t = M.makeTask(last, day, 'gen-short', 'plank'); M.changeStatus(t,'completed'); return t; };
+      await update(s => {
+        s.templates.push({ id:'gen-short', name:'Three day plank', items:[last], repeat:{ start:T.shiftDay(next,-2), end:next, days:[0,1,2,3,4,5,6], challenge:true } });
+        s.tasks.push(done(T.shiftDay(next,-2)), done(T.shiftDay(next,-1)));
+        s.applied.push({ day:T.shiftDay(next,-2), id:'gen-short' }, { day:T.shiftDay(next,-1), id:'gen-short' });
+      });
+      await S.reconcileDay(); resume();
+      await until(() => $('#challenges .challenge-more:not([hidden])')?.textContent === 'Show 1 more challenge','A third challenge is tucked behind one button');
+      $('#challenges .challenge-more').click();
+      await until(() => card('gen-short')?.textContent.includes('Day 3 of 3'),'Final day of a short challenge');
+      const plank = on('gen-short',next)[0];
+      document.getElementById('check-' + plank.id).click();
+      await until(() => $('#message').textContent === 'Three day plank dominated: 3 of 3 days.','Finishing a perfect challenge is announced');
+      await until(() => $('.stamp-layer small')?.textContent === 'Three day plank · 3 of 3','Challenge stamp names the challenge');
+    } finally {
+      window.Date = RealDate;
+      for (const t of read().tasks.filter(t => ids.includes(t.templateId))) await P.removeTask(t.id);
+      await update(s => { s.templates = s.templates.filter(t => !ids.includes(t.id)); });
       resume();
     }
   },

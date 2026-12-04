@@ -71,8 +71,17 @@ document.addEventListener('keydown', e => {
   if (e.target.closest?.('input,textarea,select,[contenteditable]') || $('#dialog').hasAttribute('open')) return;
   if (undoLatest()) e.preventDefault();
 });
+let running = 0;
 export async function run(action) {
+  running++;
   try { await action(); } catch (error) { announce(explain(error)); }
+  finally { running--; }
+}
+// Nothing would be lost by reloading: no save, upload, open dialog, unsent text, or pending Undo.
+export function idle() {
+  const focused = document.activeElement;
+  const typing = focused?.matches('input:not([type=checkbox]):not([type=file]),textarea') && focused.value;
+  return !running && !offer && !typing && !$('#dialog').hasAttribute('open');
 }
 export function button(label, className, action, glyph) {
   const b = el('button', className);

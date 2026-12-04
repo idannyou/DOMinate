@@ -1,13 +1,14 @@
-import { views, needsCarry, needsRecurring, streaks, challengeDay } from './model.js';
+import { views, needsCarry, needsRecurring, streaks, challengeDay, templateStatus, challengeProgress } from './model.js';
 import { key, legacyKey, initialize, readState, update, explain, reconcileDay } from './storage.js';
 import { deviceZone, dayInZone, dateLabel, localTime, shiftDay, shiftMonth, weekStart } from './timezone.js';
 import { database, flushCleanup } from './media-storage.js';
-import { $, el, button, icon, group, announce, run } from './ui.js';
-import { copyDialog, editTemplate, manageTemplate, pickTemplate, templateChoice, useTemplate, statusNames, repeatSummary } from './editors.js';
+import { $, el, button, icon, group, announce, run, idle } from './ui.js';
+import { copyDialog, editTemplate, manageTemplate, pickTemplate, templateChoice, useTemplate, statusNames, repeatSummary, missingLabel } from './editors.js';
 import { selectZone, renderSettings, download, importControl } from './settings.js';
 import { calendarData, renderDates, renderActivity } from './calendar.js';
 import { createPhotoTimeline } from './photo-timeline.js';
 import { createChecklist } from './checklist.js';
+import { createChallenges } from './challenges.js';
 import { countTo, animate, spring } from './effects.js';
 import { lastCompletion } from './task-actions.js';
 
@@ -46,6 +47,9 @@ function refresh() {
   render();
 }
 const checklist = createChecklist($('#tasks'), { refresh });
+const challenges = createChallenges($('#challenges'), { openDay: day => selectDay(day) });
+const renderChallenges = () => challenges.render({ state, selected, today, mediaAvailable });
+$('#challenges').addEventListener('challenge-toggle', renderChallenges);
 const signatures = new WeakMap();
 // Rebuilds a region only when the data it shows has changed.
 function patch(root, signature, build) {
@@ -103,10 +107,12 @@ function renderDaily() {
     if (tasks.length) $('#list-tools').append(button('Copy checklist to another day','text-button',() => copyDialog(selected),'copy'));
   });
   renderProgress(tasks);
+  renderChallenges();
   const quick = $('#quick-templates');
-  patch(quick, JSON.stringify([selected, state.templates.slice(0,2), state.templates.length, state.applied.filter(a => a.day === selected)]), () => {
+  const quickStatus = state.templates.slice(0,2).map(t => templateStatus(state,t,selected));
+  patch(quick, JSON.stringify([selected, state.templates.slice(0,2), state.templates.length, quickStatus]), () => {
     quick.replaceChildren(group('tile-head',el('h2','','Quick templates'),button('View all','text-button',() => navigate('Templates'),'right')));
-    for (const t of state.templates.slice(0,2)) quick.append(templateChoice(t,state.applied.some(a => a.day === selected && a.id === t.id),() => useTemplate(t.id,selected)));
+    state.templates.slice(0,2).forEach((t, i) => quick.append(templateChoice(t,quickStatus[i],() => useTemplate(t.id,selected))));
     if (!state.templates.length) quick.append(button('Create a template','text-button',() => editTemplate(),'plus'));
   });
   renderActivity($('#activity'),monthly ? days.get(selected)?.events || [] : [], selected, zone);
@@ -114,7 +120,7 @@ function renderDaily() {
 function challengeLine() {
   for (const t of state.templates) {
     const progress = challengeDay(t, selected);
-    if (progress) return 'Day ' + progress.day + ' of ' + progress.length + ' · ' + t.name + '.';
+    if (progress) return progress.unit + ' ' + progress.day + ' of ' + progress.length + ' · ' + t.name + '.';
   }
   return null;
 }
@@ -124,12 +130,18 @@ function renderTemplates() {
     const tile = el('article','template-tile');
     const items = el('ul');
     for (const item of t.items) items.append(el('li','',item.title));
-    const applied = state.applied.some(a => a.day === selected && a.id === t.id);
-    const apply = button(applied ? 'Added to day ✓' : 'Apply to ' + dateLabel(selected,{month:'short',day:'numeric'}),'secondary',() => useTemplate(t.id,selected));
-    apply.disabled = applied;
-    const schedule = button(t.repeat ? repeatSummary(t, today) : 'Repeat automatically','text-button repeat-link',() => editTemplate(t.id,{ focusSchedule:true }),'repeat');
+    const { applied, missing } = templateStatus(state, t, selected);
+    const when = dateLabel(selected,{month:'short',day:'numeric'});
+    const apply = button(!applied ? 'Apply to ' + when : missing ? 'Add ' + missingLabel(missing) : 'Added to day ✓','secondary',() => useTemplate(t.id,selected));
+    apply.disabled = applied && !missing;
+    let summary = t.repeat ? repeatSummary(t, today) : '';
+    if (t.repeat?.challenge && today > t.repeat.end) {
+      const result = challengeProgress(state, t, today);
+      summary += ' · ' + result.done + ' of ' + result.total + ' done';
+    }
+    const schedule = button(t.repeat ? summary : 'Repeat automatically','text-button repeat-link',() => editTemplate(t.id,{ focusSchedule:true }),'repeat');
     if (t.repeat) schedule.classList.add('is-on');
-    schedule.setAttribute('aria-label', (t.repeat ? repeatSummary(t, today) + '. Change schedule for ' : 'Repeat ') + t.name);
+    schedule.setAttribute('aria-label', (t.repeat ? summary + '. Change schedule for ' : 'Repeat ') + t.name);
     tile.append(group('tile-head',el('h3','',t.name),button('Manage ' + t.name,'icon-button',() => manageTemplate(t.id),'menu')),items,schedule,apply);
     grid.append(tile);
   }
@@ -182,6 +194,7 @@ $('#zone-button').addEventListener('click',() => run(selectZone));
 document.addEventListener('touchstart',() => {},{ passive:true });
 $('#show-photos').addEventListener('click',() => { showPhotos = true; render(); });
 $('#show-calendar').addEventListener('click',() => { showPhotos = false; render(); });
+const updatedKey = 'dominate.updated';
 function publicRefresh() {
   const focused = document.activeElement;
   const label = focused?.getAttribute('aria-label');
@@ -202,6 +215,9 @@ async function start() {
     return;
   }
   refresh();
+  try {
+    if (sessionStorage.getItem(updatedKey)) { sessionStorage.removeItem(updatedKey); announce('Updated to the latest version.'); }
+  } catch {}
   window.addEventListener('plannerchange',publicRefresh);
   window.addEventListener('storage',e => { if (e.key === key || e.key === null) run(publicRefresh); });
   document.addEventListener('visibilitychange',() => { if (!document.hidden) run(publicRefresh); });
@@ -220,16 +236,39 @@ async function start() {
   render();
 }
 start();
+let reloading = false;
+// A new version only replaces the cached app files. Wait until reloading cannot interrupt anything.
+function reloadWhenIdle() {
+  if (reloading) return;
+  reloading = true;
+  const attempt = () => {
+    if (!document.hidden && !idle()) { setTimeout(attempt,1500); return; }
+    try { sessionStorage.setItem(updatedKey,'1'); } catch {}
+    location.reload();
+  };
+  attempt();
+}
 async function prepareOffline() {
   const failed = () => announce('Offline access could not be prepared. Reopen the planner while online.');
+  let registration;
   try {
-    const registration = await navigator.serviceWorker.register(new URL('../sw.js',import.meta.url));
+    registration = await navigator.serviceWorker.register(new URL('../sw.js',import.meta.url));
     const worker = registration.active ? null : registration.installing || registration.waiting;
     worker?.addEventListener('statechange',() => {
       if (worker.state === 'activated') announce('Ready to use offline.');
       else if (worker.state === 'redundant') failed();
     });
-  } catch { failed(); }
+  } catch { failed(); return; }
+  let controlled = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange',() => {
+    if (controlled) reloadWhenIdle();
+    controlled = true;
+  });
+  // Installed apps resume without navigating, so check whenever the planner returns or reconnects.
+  const check = () => { if (navigator.onLine) registration.update().catch(() => {}); };
+  document.addEventListener('visibilitychange',() => { if (!document.hidden) check(); });
+  window.addEventListener('online',check);
+  setInterval(check,30 * 60000);
 }
 if ('serviceWorker' in navigator) prepareOffline();
 if (navigator.storage?.persist) navigator.storage.persisted().then(on => on || navigator.storage.persist()).catch(() => {});

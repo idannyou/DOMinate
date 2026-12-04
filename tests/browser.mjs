@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const mime = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.webp':'image/webp','.svg':'image/svg+xml','.gif':'image/gif','.png':'image/png','.woff2':'font/woff2' };
-let offline = false, revision = false;
+let offline = false, revision = 0;
 const server = createServer(async (req,res) => {
   try {
     if (offline) { res.writeHead(503).end(); return; }
@@ -20,7 +20,7 @@ const server = createServer(async (req,res) => {
     const name = pathname.slice(10) || 'index.html';
     assert(/^(index\.html|sw\.js|manifest\.webmanifest|(?:css|js|images)\/[\w./-]+)$/.test(name) && !name.includes('..'));
     let data = await readFile(path.join(root,name));
-    if (revision && name === 'sw.js') data = data.toString().replace(/prefix \+ 'v\d+'/, "prefix + 'test-update'");
+    if (revision && name === 'sw.js') data = data.toString().replace(/prefix \+ 'v\d+'/, `prefix + 'test-update-${revision}'`);
     res.writeHead(200,{'Content-Type':mime[path.extname(name)] || 'application/octet-stream','Cache-Control':'no-store'}).end(data);
   } catch { res.writeHead(404).end(); }
 });
@@ -90,7 +90,7 @@ try {
   assert.notEqual(await page.evaluate("document.querySelector('#message').textContent"),'Ready to use offline.','Offline notice appears only on the first visit');
   report('Ready to use offline notice once the shell is cached');
   await installHelpers(page);
-  const scenarios = ['migration','tasks','templateReuse','timezones','carryForward','pictures','timeline','failures','backup','largeGallery','streakRules','recurring','delight'];
+  const scenarios = ['migration','tasks','templateReuse','timezones','carryForward','pictures','timeline','failures','backup','largeGallery','streakRules','recurring','delight','challenges'];
   for (const name of scenarios) { await page.evaluate('checks.' + name + '()'); report(name); }
 
   const second = await tab(context);
@@ -248,13 +248,31 @@ try {
   offline = false;
   report('Offline reload, tasks, templates, time zones, pictures and backup');
   const beforeUpdate = await page.evaluate('checks.fingerprint()');
-  revision = true;
+  revision = 1;
   await page.go(origin + '/outside');
   await page.evaluate(`(async()=>{const r=await navigator.serviceWorker.getRegistration('/DOMinate/'); await r.update()})()`);
-  await page.until(`caches.keys().then(k=>k.some(x=>x.endsWith('-test-update')) && !k.includes(${JSON.stringify(shellCache)}))`);
+  await page.until(`caches.keys().then(k=>k.some(x=>x.endsWith('-test-update-1')) && !k.includes(${JSON.stringify(shellCache)}))`);
   await page.go(); await installHelpers(page);
   assert.deepEqual(await page.evaluate('checks.fingerprint()'),beforeUpdate);
   report('Service worker update replaces only the scoped shell cache');
+  await page.until(`navigator.serviceWorker.controller && document.querySelector('#use-template')`);
+  await page.evaluate(`window.beforeUpdate = true; document.querySelector('#use-template').click()`);
+  await page.until(`document.querySelector('#dialog').open`);
+  revision = 2;
+  await page.evaluate(`navigator.serviceWorker.getRegistration('/DOMinate/').then(r=>r.update())`);
+  await page.until(`caches.keys().then(k=>k.some(x=>x.endsWith('-test-update-2')) && k.filter(x=>x.startsWith('dominate-shell-')).length===1)`);
+  await sleep(2000);
+  assert.equal(await page.evaluate('window.beforeUpdate'),true,'An open dialog must postpone the update reload');
+  await page.evaluate(`document.querySelector('#close').click()`);
+  for (let i=0;;i++) {
+    assert(i < 100,'The open planner did not reload into the new version');
+    if (await page.evaluate(`!window.beforeUpdate && document.readyState==='complete' && !!document.querySelector('#use-template')`).catch(() => false)) break;
+    await sleep(60);
+  }
+  await page.until(`document.querySelector('#message').textContent==='Updated to the latest version.'`);
+  await installHelpers(page);
+  assert.deepEqual(await page.evaluate('checks.fingerprint()'),beforeUpdate);
+  report('An open planner reloads into a new version when idle and keeps its data');
   const limited = await tab((await call('Target.createBrowserContext')).browserContextId);
   await limited.send('Page.addScriptToEvaluateOnNewDocument',{source:"Object.defineProperty(window,'indexedDB',{value:undefined})"});
   await limited.go(); await installHelpers(limited);

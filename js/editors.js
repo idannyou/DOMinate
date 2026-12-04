@@ -1,4 +1,4 @@
-import { taskById, templateById, makeTask, applyTemplate, changeStatus, copyTasks, instruction, uid, requireValue, challengeDay, challengeEnd, scheduledOn } from './model.js';
+import { taskById, templateById, makeTask, applyTemplate, changeStatus, copyTasks, instruction, uid, requireValue, challengeDay, challengeEnd, scheduledOn, sessions, templateStatus, taskDay } from './model.js';
 import { readState, update } from './storage.js';
 import { dateLabel, dayInZone, deviceZone, localTime, shiftDay, validDay, daysBetween } from './timezone.js';
 import { el, group, button, icon, modal, field, form, announce, complete, confirmAction, closeModal, run } from './ui.js';
@@ -61,9 +61,15 @@ export function copyDialog(day, id) {
 }
 export const statusNames = { todo:'To do', started:'In progress', completed:'Completed' };
 export function taskMenu(id, zone) {
-  const t = taskById(readState(), id);
+  const s = readState();
+  const t = taskById(s, id);
   const body = modal('Task details');
   body.append(el('h3','',t.title), el('p','subtle',statusNames[t.status] + ' · Assigned ' + t.assignedDate));
+  const source = t.templateId && s.templates.find(x => x.id === t.templateId);
+  if (source) {
+    const progress = challengeDay(source, taskDay(t));
+    body.append(el('p','subtle part-of','Part of ' + source.name + (progress ? ' · ' + progress.unit + ' ' + progress.day + ' of ' + progress.length : '') + '.'));
+  }
   if (t.originalDate) body.append(el('p','subtle','Originally planned for ' + dateLabel(t.originalDate,{month:'long',day:'numeric',year:'numeric'}) + '.'));
   const menu = group('row', button('Edit task','secondary',() => editTask(t.assignedDate,id),'edit'),
     button('Move to another day','secondary',() => rescheduleDialog(id),'move'),
@@ -131,14 +137,20 @@ export function rescheduleDialog(id) {
   body.append(editor.node);
 }
 const weekdays = [['Mon',1],['Tue',2],['Wed',3],['Thu',4],['Fri',5],['Sat',6],['Sun',0]];
+export function challengeName(r) {
+  const span = daysBetween(r.start, r.end) + 1;
+  if (r.days.length === 7) return span + '-day challenge';
+  return (span % 7 ? span + '-day' : span / 7 + '-week') + ' challenge · ' + weekdays.filter(([, d]) => r.days.includes(d)).map(([n]) => n).join(', ');
+}
 export function repeatSummary(template, day) {
   const r = template.repeat;
   if (!r) return '';
   if (r.challenge) {
-    const length = daysBetween(r.start, r.end) + 1;
     const progress = challengeDay(template, day);
-    if (progress) return length + '-day challenge · Day ' + progress.day + ' of ' + length;
-    return day < r.start ? length + '-day challenge · starts ' + shortLabel(r.start) : length + '-day challenge · finished ' + shortLabel(r.end);
+    if (progress) return challengeName(r) + ' · ' + progress.unit + ' ' + progress.day + ' of ' + progress.length;
+    if (day < r.start) return challengeName(r) + ' · starts ' + shortLabel(r.start);
+    if (day > r.end) return challengeName(r) + ' · finished ' + shortLabel(r.end);
+    return challengeName(r) + ' · ' + sessions(r).length + ' sessions';
   }
   const which = r.days.length === 7 ? 'every day' : weekdays.filter(([, d]) => r.days.includes(d)).map(([n]) => n).join(', ');
   if (r.end && day > r.end) return 'Repeated ' + which + ' until ' + shortLabel(r.end);
@@ -159,6 +171,15 @@ function repeatEditor(original, nameInput) {
   }
   mode.value = r ? (r.challenge ? 'challenge' : r.days.length === 7 ? 'daily' : 'weekdays') : 'off';
   modeField.append(mode);
+  const select = (label, options, value) => {
+    const wrap = el('label','field',label);
+    const input = el('select');
+    for (const [key, text] of options) { const option = el('option','',text); option.value = key; input.append(option); }
+    input.value = value;
+    wrap.append(input);
+    return { wrap, input };
+  };
+  const runs = select('Runs', [['every','Every day'],['selected','On selected days']], r?.challenge && r.days.length < 7 ? 'selected' : 'every');
   const picker = el('div','weekday-picker');
   picker.setAttribute('role','group');
   picker.setAttribute('aria-label','Repeat on');
@@ -166,16 +187,24 @@ function repeatEditor(original, nameInput) {
     const chip = el('label','chip');
     const check = el('input');
     check.type = 'checkbox'; check.value = d;
-    check.checked = r ? r.days.includes(d) : d >= 1 && d <= 5;
+    check.checked = r && r.days.length < 7 ? r.days.includes(d) : d >= 1 && d <= 5;
     chip.append(check, el('span','',name));
     picker.append(chip);
     return check;
   });
   const start = field('Starts', r?.start || today, 'date', true);
   const end = field('Ends (optional)', r && !r.challenge ? r.end || '' : '', 'date');
-  const suggested = Number(nameInput.value.match(/\b(\d{1,3})\b/)?.[1]) || 30;
-  const length = field('Number of days', r?.challenge ? daysBetween(r.start, r.end) + 1 : suggested, 'number', true);
+  const named = nameInput.value.match(/\b(\d{1,3})\s*(weeks?|wks?)?\b/i);
+  const span = r?.challenge ? daysBetween(r.start, r.end) + 1 : 0;
+  const inWeeks = r?.challenge ? r.days.length < 7 && span % 7 === 0 : !!named?.[2];
+  const length = field('Length', r?.challenge ? (inWeeks ? span / 7 : span) : Number(named?.[1]) || 30, 'number', true);
   length.input.min = 1; length.input.max = 1000; length.input.inputMode = 'numeric';
+  const unit = el('select');
+  unit.setAttribute('aria-label','Length unit');
+  for (const [key, text] of [['days','days'],['weeks','weeks']]) { const option = el('option','',text); option.value = key; unit.append(option); }
+  unit.value = inWeeks ? 'weeks' : 'days';
+  length.wrap.append(group('row length-row', length.input, unit));
+  const restart = select('If a day is missed', [['keep','Keep going'],['restart','Offer to start over']], r?.restart ? 'restart' : 'keep');
   const dates = group('repeat-dates', start.wrap, end.wrap, length.wrap);
   const summary = el('p','subtle repeat-summary');
   summary.setAttribute('aria-live','polite');
@@ -183,12 +212,14 @@ function repeatEditor(original, nameInput) {
     const kind = mode.value;
     if (kind === 'off') return undefined;
     requireValue(validDay(start.input.value), 'Choose a start date for the schedule.');
-    const days = kind === 'weekdays' ? boxes.filter(b => b.checked).map(b => Number(b.value)) : [0,1,2,3,4,5,6];
+    const chosen = kind === 'weekdays' || (kind === 'challenge' && runs.input.value === 'selected');
+    const days = chosen ? boxes.filter(b => b.checked).map(b => Number(b.value)) : [0,1,2,3,4,5,6];
     requireValue(days.length, 'Choose at least one day to repeat on.');
     if (kind === 'challenge') {
       const n = Number(length.input.value);
-      requireValue(Number.isInteger(n) && n >= 1 && n <= 1000, 'Enter a challenge length from 1 to 1000 days.');
-      return { start:start.input.value, end:challengeEnd(start.input.value, n), days, challenge:true };
+      const total = n * (unit.value === 'weeks' ? 7 : 1);
+      requireValue(Number.isInteger(n) && n >= 1 && total <= 1000, 'Enter a challenge length up to 1000 days.');
+      return { start:start.input.value, end:challengeEnd(start.input.value, total), days, challenge:true, ...(restart.input.value === 'restart' ? { restart:true } : {}) };
     }
     const until = end.input.value || null;
     requireValue(!until || (validDay(until) && until >= start.input.value), 'The end date must be on or after the start date.');
@@ -196,7 +227,8 @@ function repeatEditor(original, nameInput) {
   }
   function sync() {
     const kind = mode.value;
-    picker.hidden = kind !== 'weekdays';
+    runs.wrap.hidden = restart.wrap.hidden = kind !== 'challenge';
+    picker.hidden = !(kind === 'weekdays' || (kind === 'challenge' && runs.input.value === 'selected'));
     dates.hidden = kind === 'off';
     end.wrap.hidden = kind === 'challenge';
     length.wrap.hidden = kind !== 'challenge';
@@ -206,36 +238,45 @@ function repeatEditor(original, nameInput) {
       const preview = { repeat:next };
       const first = next.start > today ? next.start : today;
       const now = scheduledOn(next, today) && !appliedToday;
-      summary.textContent = repeatSummary(preview, first) + '. ' + (now ? 'Today’s tasks are added when you save.' : 'Tasks are added automatically on scheduled days.') + ' Past days and tasks you delete are never recreated.';
+      summary.textContent = repeatSummary(preview, first) + '. ' + (now ? 'Today’s tasks are added when you save.' : 'Tasks are added automatically on scheduled days.') + ' Past days aren’t filled in, and deleted tasks only return if you add them back.';
     } catch (error) { summary.textContent = error.message; }
   }
-  for (const control of [mode, start.input, end.input, length.input, ...boxes]) control.addEventListener('input', sync);
-  mode.addEventListener('change', sync);
-  box.append(legend, modeField, picker, dates, summary);
+  for (const control of [mode, runs.input, unit, restart.input, start.input, end.input, length.input, ...boxes]) {
+    control.addEventListener('input', sync);
+    control.addEventListener('change', sync);
+  }
+  box.append(legend, modeField, runs.wrap, picker, dates, restart.wrap, summary);
   sync();
   return { node:box, read };
 }
+export const missingLabel = n => n === 1 ? '1 missing task' : n + ' missing tasks';
 export async function useTemplate(id, day, inDialog = false) {
-  await update(s => applyTemplate(s,id,day));
-  const message = 'Template added to ' + dateLabel(day) + '.';
+  let restored, total;
+  await update(s => {
+    const status = templateStatus(s, templateById(s,id), day);
+    restored = status.applied; total = applyTemplate(s,id,day);
+  });
+  const message = restored ? 'Added back ' + missingLabel(total) + '.' : 'Template added to ' + dateLabel(day) + '.';
   if (inDialog) complete(message); else announce(message);
 }
-export function templateChoice(template, applied, action) {
+// status: { applied, missing } from templateStatus. A partly deleted template offers only its missing tasks.
+export function templateChoice(template, status, action) {
   const b = button('','choice',action);
   const mark = el('span','paper-mark');
   mark.append(icon('list'));
   const name = el('span','',template.name);
   name.append(el('small','',template.items.length + (template.items.length === 1 ? ' task' : ' tasks') + (template.repeat ? ' · repeats' : '')));
-  b.append(group('row',mark,name), applied ? el('span','subtle','Added ✓') : icon('plus'));
-  b.disabled = applied;
-  b.setAttribute('aria-label', (applied ? 'Already added ' : 'Apply ') + template.name);
+  const full = status.applied && !status.missing;
+  b.append(group('row',mark,name), full ? el('span','subtle','Added ✓') : status.applied ? el('span','add-missing','Add ' + status.missing) : icon('plus'));
+  b.disabled = full;
+  b.setAttribute('aria-label', full ? 'Already added ' + template.name : status.applied ? 'Add ' + missingLabel(status.missing) + ' from ' + template.name : 'Apply ' + template.name);
   return b;
 }
 export function pickTemplate(day) {
   const s = readState();
   const body = modal('Use a template');
-  body.append(el('p','subtle','Add a checklist to ' + dateLabel(day) + '.'));
-  for (const t of s.templates) body.append(templateChoice(t,s.applied.some(a => a.day === day && a.id === t.id),() => useTemplate(t.id,day,true)));
+  body.append(el('p','subtle','Add a checklist to ' + dateLabel(day) + '. Templates already on this day only add their missing tasks.'));
+  for (const t of s.templates) body.append(templateChoice(t,templateStatus(s,t,day),() => useTemplate(t.id,day,true)));
   if (!s.templates.length) body.append(button('Create template','primary',() => editTemplate()));
 }
 export function editTemplate(id, { focusSchedule = false } = {}) {
@@ -248,6 +289,7 @@ export function editTemplate(id, { focusSchedule = false } = {}) {
     const title = field('Task name',item.title,'text',true);
     const notes = field('Instructional notes (optional)',item.notes,'textarea');
     block.dataset.category = item.category;
+    block.dataset.item = item.id || uid();
     const up = button('Move task up','icon-button',() => {
       if (block.previousElementSibling) rows.insertBefore(block,block.previousElementSibling);
       sync(); title.input.focus();
@@ -272,7 +314,7 @@ export function editTemplate(id, { focusSchedule = false } = {}) {
   const comparable = t => JSON.stringify({ ...t, repeat: t.repeat && { ...t.repeat, last: undefined } });
   const sameSchedule = (a, b) => !!a && !!b && ['start','end','challenge'].every(k => (a[k] ?? null) === (b[k] ?? null)) && a.days.join() === b.days.join();
   const editor = form('Save template',async () => {
-    const data = { name:trim(name.input), items:[...rows.children].map(r => instruction(trim(r.querySelector('input')),r.querySelector('textarea').value.trim(),r.dataset.category)) };
+    const data = { name:trim(name.input), items:[...rows.children].map(r => ({ ...instruction(trim(r.querySelector('input')),r.querySelector('textarea').value.trim(),r.dataset.category), id:r.dataset.item })) };
     const repeat = schedule.read();
     const templateId = id || uid();
     const ranToday = s => s.applied.some(a => a.id === templateId && a.day === dayInZone(s.prefs.zone || deviceZone()));

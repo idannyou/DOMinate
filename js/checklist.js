@@ -94,8 +94,9 @@ export function createChecklist(root, { refresh }) {
     p.check.setAttribute('aria-checked', done);
     label(p.check, (done ? 'Reopen ' : 'Complete ') + t.title);
     p.check.removeAttribute('title');
-    const challenge = challengeDay(ctx.templates.get(t.templateId), t.originalDate ?? t.assignedDate);
-    setText(p.badge, (t.status === 'started' ? 'In progress · ' : '') + t.category + (challenge ? ' · Day ' + challenge.day + ' of ' + challenge.length : ''));
+    const template = ctx.templates.get(t.templateId);
+    const challenge = challengeDay(template, t.originalDate ?? t.assignedDate);
+    setText(p.badge, (t.status === 'started' ? 'In progress · ' : '') + (challenge ? template.name + ' · ' + challenge.unit + ' ' + challenge.day + ' of ' + challenge.length : t.category));
     if (!li.classList.contains('editing')) setText(p.titleText, t.title);
     if (t.notes) {
       if (!p.notes) { p.notes = el('p', 'task-notes'); p.heading.after(p.notes); }

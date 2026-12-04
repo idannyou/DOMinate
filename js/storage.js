@@ -1,4 +1,4 @@
-import { emptyState, migrate, validate, carryTasksForward, generateRecurring, upgradeStarters } from './model.js';
+import { emptyState, migrate, validate, carryTasksForward, generateRecurring, upgrade } from './model.js';
 import { dayInZone, deviceZone } from './timezone.js';
 
 export const key = 'dominate.planner.v2';
@@ -35,7 +35,7 @@ export function parse(raw) {
   catch { throw new Error('This file or saved planner could not be read. Your existing data is untouched.'); }
 }
 function validatedState(state) {
-  upgradeStarters(validate(state));
+  upgrade(validate(state));
   // Copies keep their template ID, but only applying a template creates a day record.
   const taskPairs = new Set(state.tasks.filter(t => t.templateId).map(t => (t.originalDate ?? t.assignedDate) + '/' + t.templateId));
   state.applied = state.applied.filter(a => taskPairs.has(a.day + '/' + a.id));
@@ -45,7 +45,7 @@ export function readState() {
   const raw = localStorage.getItem(key);
   if (raw !== null) return validatedState(parse(raw));
   const legacy = localStorage.getItem(legacyKey);
-  return legacy === null ? emptyState() : migrate(parse(legacy), dayInZone(deviceZone()));
+  return validatedState(legacy === null ? emptyState() : migrate(parse(legacy), dayInZone(deviceZone())));
 }
 // Call while holding the planner lock. A single setItem is the text commit point.
 const settleDay = state => {
